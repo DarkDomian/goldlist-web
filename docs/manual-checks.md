@@ -28,15 +28,19 @@ Run these after a production build (`npm run build && npm run preview`) on a pho
 
 - Load the app online once, then switch the browser to offline and reload; onboarding/Current Day still renders.
 - Adding a card offline falls back to manual translation and saves locally.
+- Onboard in manual mode, go offline, reload, and add a card with a typed translation; confirm no model or translation endpoint is contacted.
 - A card distilled offline remains learned after an online reload.
 - Denying persistent storage does not block startup, adding, or distilling.
 
 ## Translation setup and model cache
 
-- On a fresh profile, onboarding shows the intro, then translation setup, then confirmation. Local is selected by default. **Continue** stays disabled until the model is prepared; **Download and prepare** shows the estimated size and the shared progress bar.
+- On a fresh profile, onboarding shows the intro, then the shared translation setup, then confirmation. Local is selected by default. **Continue** stays disabled until the local model is cached or prepared, or LibreTranslate or manual is ready. An already cached model opens the gate without another download; **Download and prepare** shows the estimated size and the shared progress bar when a download is needed.
+- Confirm onboarding and Settings → Translation show the same Local model, LibreTranslate, and Manual choices and the same validation and recovery messages. Onboarding hides cache diagnostics, cache deletion, and the endpoint/key fields.
 - Start a local download, cancel it, and confirm the step remains usable and no partial model is reported as ready. Retry and confirm preparation completes.
 - Choose the other compatible model radio and confirm a size-consent dialog appears. Cancel leaves the previous model selected; confirm downloads the new model and updates Settings → Translation.
 - In Settings → Translation, confirm Active model, Backend, and Cache. Delete the downloaded model and confirm cards, examples, attempts, and settings are untouched. Prepare again and confirm the download restarts.
+- Select Manual in Settings and confirm the local model list, cache controls, and LibreTranslate endpoint/key fields disappear. Reload and confirm manual mode persists.
+- Add a word in manual mode and confirm the translation field starts empty, saving without a translation is blocked with an actionable message, and saving a typed translation works without a model or endpoint request.
 - The default local catalog selects `TranslateGemma 4B · WebGPU` (`translategemma-4b-q4f16-webgpu`, attempt `webgpu/q4f16`) when WebGPU and FP16 are available; otherwise it selects `TranslateGemma 4B · WebAssembly` (`wasm/q4`).
 - With a real browser online, add a new word and confirm one shared status bar shows the percentage above the bar and the phase in the summary, then a Russian translation fills in.
 - If WebGPU is unavailable, confirm the same status bar reports the fallback while the WASM path produces a translation. If WebGPU loads but fails later, confirm the ordered second attempt is `wasm/q4`.

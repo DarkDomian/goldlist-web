@@ -9,7 +9,7 @@ import type { GoldlistDatabase } from "./db";
 
 const THEMES: readonly Theme[] = ["light", "dark", "system"];
 const EXAMPLE_SELECTION_MODES: readonly ExampleSelectionMode[] = ["auto", "manual"];
-const TRANSLATION_ENGINES: readonly TranslationEngine[] = ["local", "libre"];
+const TRANSLATION_ENGINES: readonly TranslationEngine[] = ["local", "libre", "manual"];
 
 function isTheme(value: unknown): value is Theme {
   return typeof value === "string" && THEMES.includes(value as Theme);

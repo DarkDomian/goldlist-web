@@ -4,18 +4,6 @@ Post-MVP ideas captured during the MVP review. This is an inbox, not a specifica
 
 ## To implement
 
-### Translation setup consistency
-
-- [ ] `tech` Extract one shared translation setup component and state model for onboarding and Settings.
-  - **One selector:** the Local/API/Manual choice, model catalog, compatibility reasons, download consent, preparation progress, cache state, endpoint/key fields, and recovery actions must come from one component and one state model rather than separate onboarding and Settings implementations.
-  - **Shared behavior:** engine/model changes from either entry point use the same validation, consent, cancellation, persistence, timeout, and error handling. Onboarding and Settings must not drift in wording or recovery options.
-  - **Tests:** component tests cover the shared selector from both entry points, including incompatible models, uncached downloads, cancellation, and preparation errors.
-
-- [ ] `ux` Replace the separate onboarding translation screen with the shared Settings translation section to follow DRY.
-  - **Onboarding flow:** show the same translation settings UI used in Settings during onboarding, before confirmation, instead of maintaining a second selector page.
-  - **Required gate:** onboarding still requires a ready local model, a configured API, or an explicit manual mode before the user can finish.
-  - **Short flow:** the shared section remains compact on first launch and does not expose advanced cache or diagnostic controls that are unnecessary during onboarding.
-
 ### Translation model catalog and language coverage
 
 - [ ] `feature` Expand the model catalog and show a short in-app summary of each model's language coverage and intended use.
@@ -41,12 +29,11 @@ Post-MVP ideas captured during the MVP review. This is an inbox, not a specifica
 
 ### Translation mode selection
 
-- [ ] `feature` Add explicit translation modes: Local model / Translation API / Manual.
-  - **Settings default:** the three-way selector sets the default mode. Manual mode never loads a local model or calls an API; Add Card opens with an empty translation field for the user to complete.
+- [ ] `feature` Add per-card translation mode selection on top of the shared default modes.
   - **Per-card override:** Add Card also offers Local / API / Manual for the current card. The card choice applies only to that card and does not change the Settings default.
   - **API switch only:** the card selector never configures an API. If API mode is selected without a valid configured contract, show a clear message with a link to Settings → Translation API and keep the card usable in manual mode.
   - **Mode changes:** switching modes preserves the entered word and examples, invalidates stale translation results, and never silently falls back to a different provider.
-  - **Tests:** cover Settings persistence, per-card overrides not changing the default, manual mode making no worker/network request, missing API configuration redirecting to Settings, and safe mode switching.
+  - **Tests:** cover per-card overrides not changing the default, missing API configuration redirecting to Settings, and safe mode switching.
 
 ### Translation model download resilience
 
@@ -88,6 +75,7 @@ Post-MVP ideas captured during the MVP review. This is an inbox, not a specifica
 
 ## Resolved
 
+- [*] `feature` One shared translation setup for onboarding and Settings, with local model, LibreTranslate, and persisted manual modes; shared consent, preparation, cancellation, retry, and recovery; and manual Add Card entry without a model or endpoint request.
 - [*] `feature` Translation-engine selection across onboarding and Settings: local model catalog, capability detection, consent/download/cancel/retry, WebGPU-to-WASM fallback, cache management, LibreTranslate endpoint/session key, manual recovery, documentation, and automated coverage.
 - [*] `feature` Installed-PWA updates: version metadata, launch/6-hour/online/manual checks, user-controlled prompt, interaction lock, safe activation, Settings status, and regression coverage.
 - [*] `ux` Fixed-height card previews with overflow fade, accessible content, and user examples before Tatoeba examples.

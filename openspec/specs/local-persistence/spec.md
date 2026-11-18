@@ -78,7 +78,7 @@ After the first successful load, the system SHALL allow adding cards, viewing Cu
 
 ### Requirement: No server-side user data
 
-The system SHALL NOT require an account and SHALL NOT send stored cards, translations, attempts, settings, or other notebook data to a server. Submitted translation text SHALL be sent to a remote endpoint only when the user explicitly selects LibreTranslate.
+The system SHALL NOT require an account and SHALL NOT send stored cards, translations, attempts, settings, or other notebook data to a server. Submitted translation text SHALL be sent to a remote endpoint only when the user explicitly selects LibreTranslate, and manual mode SHALL send no translation text at all.
 
 #### Scenario: No account is needed
 
@@ -99,6 +99,11 @@ The system SHALL NOT require an account and SHALL NOT send stored cards, transla
 
 - **WHEN** the local engine is selected
 - **THEN** no notebook data or submitted text is sent to a translation server
+
+#### Scenario: Manual mode sends nothing
+
+- **WHEN** manual translation is selected
+- **THEN** no translation text is sent to a translation server and no model is loaded
 
 ### Requirement: Atomic state changes
 

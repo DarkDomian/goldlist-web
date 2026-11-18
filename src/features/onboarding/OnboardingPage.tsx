@@ -1,149 +1,32 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useSettings } from "@/app/SettingsContext";
-import { useServices } from "@/services/ServicesContext";
-import type { ModelCompatibility } from "@/services/translation/capabilities";
-import { modelDownloadLabel } from "@/services/translation/models";
-import { TranslationStatusBar } from "@/ui/TranslationStatusBar";
-import type { TranslationEngine } from "@/domain/types";
+import { TranslationSetup } from "@/features/translation/TranslationSetup";
+import { useTranslationSetup } from "@/features/translation/useTranslationSetup";
 
 export default function OnboardingPage() {
   const { settings, updateSettings } = useSettings();
-  const { translation } = useServices();
   const navigate = useNavigate();
   const [step, setStep] = useState(0);
-  const [engine, setEngine] = useState<TranslationEngine>(
-    settings.translationEngine,
-  );
-  const [modelId, setModelId] = useState(settings.translationModelId);
-  const [catalog, setCatalog] = useState<ModelCompatibility[]>([]);
-  const [catalogLoading, setCatalogLoading] = useState(false);
-  const [preparing, setPreparing] = useState(false);
-  const [prepared, setPrepared] = useState(false);
-  const [preparationError, setPreparationError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const status = useSyncExternalStore(
-    translation.subscribeStatus,
-    translation.getStatus,
-  );
-
-  const compatibleModels = catalog.filter((item) => item.compatible);
-  const selectedModel =
-    catalog.find((item) => item.model.id === modelId)?.model ??
-    compatibleModels[0]?.model;
-  const localAvailable = compatibleModels.length > 0;
-  const setupReady = engine === "libre" || (engine === "local" && prepared);
-
-  useEffect(() => {
-    if (step !== 1 || !translation.getModelCatalog) {
-      return;
-    }
-
-    let active = true;
-    translation
-      .getModelCatalog()
-      .then((items) => {
-        if (!active) {
-          return;
-        }
-        setCatalog(items);
-        setModelId((current) => {
-          const compatible = items.filter((item) => item.compatible);
-          if (compatible.some((item) => item.model.id === current)) {
-            return current;
-          }
-          return (
-            [...compatible].sort(
-              (a, b) => b.model.quality - a.model.quality,
-            )[0]?.model.id ?? current
-          );
-        });
-      })
-      .catch(() => {
-        if (active) {
-          setPreparationError(
-            "Could not inspect this device's translation support. You can use LibreTranslate instead.",
-          );
-        }
-      })
-      .finally(() => {
-        if (active) {
-          setCatalogLoading(false);
-        }
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [step, translation]);
-
-  const prepare = async () => {
-    if (!translation.prepare) {
-      setPrepared(true);
-      return;
-    }
-
-    setPreparing(true);
-    setPrepared(false);
-    setPreparationError(null);
-    try {
-      await translation.prepare({ modelId, consent: true });
-      setPrepared(true);
-    } catch (reason) {
-      setPrepared(false);
-      setPreparationError(
-        reason instanceof Error
-          ? reason.message
-          : "The translation model could not be prepared.",
-      );
-    } finally {
-      setPreparing(false);
-    }
-  };
-
-  const cancelPreparation = () => {
-    translation.cancelPreparation?.();
-    setPreparing(false);
-    setPrepared(false);
-    setPreparationError(null);
-  };
-
-  const chooseEngine = (next: TranslationEngine) => {
-    if (next === engine) {
-      return;
-    }
-    if (preparing) {
-      translation.cancelPreparation?.();
-      setPreparing(false);
-    }
-    setPrepared(next === "libre");
-    setPreparationError(null);
-    setEngine(next);
-  };
-
-  const chooseModel = (next: string) => {
-    if (preparing) {
-      translation.cancelPreparation?.();
-      setPreparing(false);
-    }
-    setPrepared(false);
-    setPreparationError(null);
-    setModelId(next);
-  };
+  const setup = useTranslationSetup({
+    variant: "onboarding",
+    persistence: { mode: "deferred" },
+  });
 
   const goBack = () => {
-    if (preparing) {
-      translation.cancelPreparation?.();
-      setPreparing(false);
+    if (setup.preparing) {
+      setup.cancelPreparation();
     }
-    setPreparationError(null);
+    setup.clearError();
+    setup.clearNotice();
     setError(null);
     setStep((current) => Math.max(0, current - 1));
   };
 
   const finish = async () => {
-    if (!setupReady) {
+    if (!setup.ready) {
       setError("Finish preparing the translation setup before starting.");
       return;
     }
@@ -153,8 +36,7 @@ export default function OnboardingPage() {
     try {
       await updateSettings({
         onboardingCompleted: true,
-        translationEngine: engine,
-        translationModelId: modelId,
+        ...setup.commit(),
       });
       navigate("/today", { replace: true });
     } catch {
@@ -162,6 +44,13 @@ export default function OnboardingPage() {
       setSaving(false);
     }
   };
+
+  const engineLabel =
+    setup.engine === "libre"
+      ? "LibreTranslate"
+      : setup.engine === "manual"
+        ? "Manual"
+        : "Local";
 
   return (
     <main className="onboarding">
@@ -200,10 +89,7 @@ export default function OnboardingPage() {
             <button
               type="button"
               className="button button--primary"
-              onClick={() => {
-                setCatalogLoading(true);
-                setStep(1);
-              }}
+              onClick={() => setStep(1)}
             >
               Continue
             </button>
@@ -214,125 +100,11 @@ export default function OnboardingPage() {
             <h1 id="onboarding-title">Choose how GoldList translates.</h1>
             <p className="lede">
               Local translation downloads a model once and keeps every word on this device.
-              LibreTranslate sends each word to an online endpoint instead.
+              LibreTranslate sends each word to an online endpoint, and manual mode lets you
+              enter each translation yourself.
             </p>
 
-            <div className="theme-toggle" role="group" aria-label="Translation engine">
-              <button
-                type="button"
-                className={`theme-toggle__option${engine === "local" ? " theme-toggle__option--active" : ""}`}
-                aria-pressed={engine === "local"}
-                onClick={() => chooseEngine("local")}
-                disabled={preparing}
-              >
-                Local model
-              </button>
-              <button
-                type="button"
-                className={`theme-toggle__option${engine === "libre" ? " theme-toggle__option--active" : ""}`}
-                aria-pressed={engine === "libre"}
-                onClick={() => chooseEngine("libre")}
-                disabled={preparing}
-              >
-                LibreTranslate
-              </button>
-            </div>
-
-            {engine === "local" ? (
-              <div className="translation-setup">
-                {catalogLoading ? (
-                  <p className="hint" role="status">
-                    Checking which local models this device can run…
-                  </p>
-                ) : catalog.length > 0 ? (
-                  <fieldset className="model-list" disabled={preparing}>
-                    <legend className="eyebrow">Local model</legend>
-                    {catalog.map((item) => (
-                      <label
-                        key={item.model.id}
-                        className={`model-option${item.compatible ? "" : " model-option--disabled"}`}
-                      >
-                        <input
-                          type="radio"
-                          name="onboarding-translation-model"
-                          value={item.model.id}
-                          checked={modelId === item.model.id}
-                          onChange={() => chooseModel(item.model.id)}
-                          disabled={!item.compatible || preparing}
-                        />
-                        <span>
-                          <strong>{item.model.label}</strong>
-                          <span className="model-option__meta">
-                            {modelDownloadLabel(item.model)}
-                            {item.compatible
-                              ? " · compatible"
-                              : ` · ${item.reason ?? "not compatible"}`}
-                          </span>
-                        </span>
-                      </label>
-                    ))}
-                  </fieldset>
-                ) : null}
-
-                {!catalogLoading && !localAvailable ? (
-                  <p className="form-error" role="alert">
-                    Local translation is not available on this device. Choose LibreTranslate to
-                    continue.
-                  </p>
-                ) : null}
-
-                {preparing || prepared || preparationError ? (
-                  <TranslationStatusBar status={status} />
-                ) : null}
-
-                {preparationError ? (
-                  <p className="form-error" role="alert">
-                    {preparationError}
-                  </p>
-                ) : null}
-
-                {localAvailable ? (
-                  <div className="button-row">
-                    {preparing ? (
-                      <button
-                        type="button"
-                        className="button button--ghost"
-                        onClick={cancelPreparation}
-                      >
-                        Cancel download
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        className="button button--secondary"
-                        onClick={() => void prepare()}
-                        disabled={!selectedModel}
-                      >
-                        {prepared ? "Prepare again" : "Download and prepare"}
-                      </button>
-                    )}
-                  </div>
-                ) : null}
-
-                {prepared ? (
-                  <p className="hint" role="status">
-                    {selectedModel?.label ?? "The local model"} is ready. The first card can be
-                    translated right away.
-                  </p>
-                ) : null}
-              </div>
-            ) : (
-              <div className="translation-setup translation-setup--notice">
-                <p>
-                  Words you add will be sent to{" "}
-                  <strong>{settings.libreTranslateUrl}</strong> for translation. No local model
-                  will be downloaded.
-                </p>
-                <p className="hint">
-                  You can change the endpoint or add a session API key later in Settings.
-                </p>
-              </div>
-            )}
+            <TranslationSetup setup={setup} variant="onboarding" />
 
             <div className="button-row">
               <button
@@ -347,7 +119,7 @@ export default function OnboardingPage() {
                 type="button"
                 className="button button--primary"
                 onClick={() => setStep(2)}
-                disabled={!setupReady || preparing}
+                disabled={!setup.ready || setup.preparing}
               >
                 Continue
               </button>
@@ -390,7 +162,7 @@ export default function OnboardingPage() {
               </div>
               <div>
                 <dt>Translation</dt>
-                <dd>{engine === "libre" ? "LibreTranslate" : "Local"}</dd>
+                <dd>{engineLabel}</dd>
               </div>
             </dl>
             {error ? (
@@ -411,7 +183,7 @@ export default function OnboardingPage() {
                 type="button"
                 className="button button--primary"
                 onClick={() => void finish()}
-                disabled={saving || !setupReady}
+                disabled={saving || !setup.ready}
               >
                 {saving ? "Saving…" : "Start learning"}
               </button>

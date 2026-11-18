@@ -30,10 +30,27 @@ function fakeModel(modelId?: string): TranslationModel {
   return getTranslationModel(modelId ?? "") ?? TRANSLATION_MODELS[0]!;
 }
 
+const e2ePreparedModels = new Set<string>();
+
+declare global {
+  interface Window {
+    __goldlistE2eUncached?: boolean;
+  }
+}
+
+function e2eUncachedRequested(): boolean {
+  try {
+    return window.__goldlistE2eUncached === true;
+  } catch {
+    return false;
+  }
+}
+
 function fakeCache(model: TranslationModel): ModelCacheStatus {
+  const cached = !e2eUncachedRequested() || e2ePreparedModels.has(model.id);
   return {
     supported: true,
-    cached: true,
+    cached,
     unknown: false,
     sizeBytes: model.sizeBytes,
   };
@@ -64,6 +81,9 @@ export class FakeTranslationService implements TranslationService {
     text: string,
     onProgress?: (progress: TranslationProgress) => void,
   ): Promise<string> {
+    if (this.engine === "manual") {
+      throw new Error("Manual translation is selected.");
+    }
     if (this.engine === "libre" && !navigator.onLine) {
       throw new Error("LibreTranslate is unreachable while offline.");
     }
@@ -81,7 +101,8 @@ export class FakeTranslationService implements TranslationService {
     this.engine = options.engine;
   }
 
-  async prepare(): Promise<void> {
+  async prepare(options?: { modelId?: string }): Promise<void> {
+    e2ePreparedModels.add(fakeModel(options?.modelId).id);
     this.setStatus({ phase: "ready", progress: 100 });
   }
 
@@ -91,6 +112,7 @@ export class FakeTranslationService implements TranslationService {
 
   async getPreparationInfo(modelId?: string): Promise<TranslationPreparationInfo> {
     const model = fakeModel(modelId);
+    const cache = fakeCache(model);
     return {
       model,
       compatibility: {
@@ -98,8 +120,8 @@ export class FakeTranslationService implements TranslationService {
         compatible: true,
         attempts: loadAttemptsFor(model),
       },
-      cache: fakeCache(model),
-      needsDownload: false,
+      cache,
+      needsDownload: !cache.cached,
     };
   }
 
@@ -119,7 +141,8 @@ export class FakeTranslationService implements TranslationService {
     return fakeCache(fakeModel(modelId));
   }
 
-  async deleteModelCache(): Promise<ModelCacheDeleteResult> {
+  async deleteModelCache(modelId?: string): Promise<ModelCacheDeleteResult> {
+    e2ePreparedModels.delete(fakeModel(modelId).id);
     return { deleted: true, deletedEntries: 1, fullCache: false };
   }
 

@@ -40,7 +40,7 @@ async function makeDue(page: Page, word: string) {
   }, word);
 }
 
-async function onboard(page: Page, engine: "local" | "libre") {
+async function onboard(page: Page, engine: "local" | "libre" | "manual") {
   await page.route("https://api.tatoeba.org/**", (route) =>
     route.fulfill({
       status: 200,
@@ -55,6 +55,11 @@ async function onboard(page: Page, engine: "local" | "libre") {
   ).toBeVisible();
   if (engine === "libre") {
     await page.getByRole("button", { name: "LibreTranslate" }).click();
+  } else if (engine === "manual") {
+    await page.getByRole("button", { name: "Manual" }).click();
+    await expect(
+      page.getByText(/You enter each translation yourself/),
+    ).toBeVisible();
   } else {
     await page.getByRole("button", { name: "Download and prepare" }).click();
     await expect(page.getByText(/is ready\. The first card/)).toBeVisible();
@@ -141,4 +146,35 @@ test("LibreTranslate failure offline falls back to manual translation", async ({
   await manual.fill("удалённый");
   await page.getByRole("button", { name: "Save card" }).click();
   await expect(page.getByRole("heading", { name: "remote" })).toBeVisible();
+});
+
+test("manual translation stays usable offline without a request", async ({
+  page,
+  context,
+}) => {
+  const translationRequests: string[] = [];
+  page.on("request", (request) => {
+    if (/libretranslate/i.test(request.url())) {
+      translationRequests.push(request.url());
+    }
+  });
+
+  await onboard(page, "manual");
+  await waitForAppShell(page);
+  await context.setOffline(true);
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Words from today" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Add a word" }).click();
+  await page.getByLabel("English word or phrase").fill("offline-manual");
+  await page.getByRole("button", { name: "Translate" }).click();
+
+  const translation = page.getByLabel("Russian translation");
+  await expect(translation).toHaveValue("");
+  await translation.fill("вручную");
+  await page.getByRole("button", { name: "Save card" }).click();
+  await expect(
+    page.getByRole("heading", { name: "offline-manual" }),
+  ).toBeVisible();
+  expect(translationRequests).toEqual([]);
 });

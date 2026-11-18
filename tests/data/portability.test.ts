@@ -149,6 +149,21 @@ describe("snapshot parsing", () => {
     });
   });
 
+  it("round-trips manual translation through export and import", async () => {
+    await database.settings.put({
+      ...DEFAULT_SETTINGS,
+      translationEngine: "manual",
+      onboardingCompleted: true,
+    });
+    const snapshot = await buildSnapshot(database);
+    expect(snapshot.payload.settings.translationEngine).toBe("manual");
+
+    const parsed = parseSnapshot(
+      JSON.parse(JSON.stringify(snapshot)) as Record<string, unknown>,
+    );
+    expect(parsed.payload.settings.translationEngine).toBe("manual");
+  });
+
   it("rejects invalid translation settings", () => {
     const invalidEngine = withSettings({
       translationEngine: "smoke-signal" as never,

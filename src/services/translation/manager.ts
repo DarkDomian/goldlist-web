@@ -135,6 +135,17 @@ export class TranslationManager implements TranslationService {
     const modelChanged = this.config.modelId !== options.modelId;
     this.config = { ...options };
 
+    if (options.engine === "manual") {
+      this.local.cancelPreparation?.();
+      this.preparedModelId = undefined;
+      this.selectedModel = null;
+      this.setStatus({
+        phase: "ready",
+        message: "Manual translation is selected. Enter the translation yourself.",
+      });
+      return;
+    }
+
     if (modelChanged || engineChanged) {
       this.local.cancelPreparation?.();
       this.preparedModelId = undefined;
@@ -260,6 +271,11 @@ export class TranslationManager implements TranslationService {
     text: string,
     onProgress?: (progress: TranslationProgress) => void,
   ): Promise<string> {
+    if (this.config.engine === "manual") {
+      throw new Error(
+        "Manual translation is selected. Enter the translation yourself.",
+      );
+    }
     if (this.config.engine === "libre") {
       return this.libre.translate(text, onProgress);
     }

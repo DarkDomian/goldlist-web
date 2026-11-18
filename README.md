@@ -10,7 +10,7 @@ Everything stays in the browser: no account and no application server.
 
 - English-language onboarding, Current Day, Distillation, Archive, Card detail, and Settings views.
 - Copper → silver → gold distillation stages with a 14-calendar-day freeze at local midnight.
-- Automatic English-to-Russian translation with a local TranslateGemma model (WebGPU/WASM) or an optional LibreTranslate endpoint.
+- Automatic English-to-Russian translation with a local TranslateGemma model (WebGPU/WASM), an optional LibreTranslate endpoint, or an explicit manual mode.
 - Up to three Tatoeba example sentences per card, cached for offline use. Examples can be selected automatically or chosen manually from candidates.
 - Custom examples can be added, edited, and deleted while creating a card or from card detail.
 - Fixed-height card previews fade only when content overflows; card detail keeps the full content.
@@ -36,13 +36,13 @@ npm install
 npm run dev
 ```
 
-Open the URL printed by Vite. Onboarding asks you to choose local translation or
-LibreTranslate before the first card. Local translation downloads the selected
-TranslateGemma model once; later translations reuse the browser cache. Use Settings →
-Theme to choose Light, Dark, or System; System follows your device preference and updates
-when it changes. Settings → Example selection switches between automatic and manual Tatoeba
-choices. Settings → Translation lets you change the engine, model, endpoint, and session API
-key.
+Open the URL printed by Vite. Onboarding and Settings share one translation setup. Choose
+local translation, LibreTranslate, or manual before the first card. Local translation
+downloads the selected TranslateGemma model once and later reuses the browser cache;
+manual mode loads no model and sends no translation request. Use Settings → Theme to choose
+Light, Dark, or System; System follows your device preference and updates when it changes.
+Settings → Example selection switches between automatic and manual Tatoeba choices.
+Settings → Translation lets you change the engine, model, endpoint, and session API key.
 
 ### Scripts
 
@@ -97,6 +97,11 @@ openspec/     Change proposals, specs, design, and task history
 
 ## Translation
 
+Onboarding and Settings render the same translation setup, so the Local model,
+LibreTranslate, and Manual choices use one catalog, consent, preparation, cancellation,
+retry, and recovery path. Onboarding uses a compact first-run variant and hides cache
+diagnostics and deletion.
+
 Local translation uses
 [`onnx-community/translategemma-text-4b-it-ONNX`](https://huggingface.co/onnx-community/translategemma-text-4b-it-ONNX)
 through `@huggingface/transformers`. The catalog has a WebGPU `q4f16` variant and a
@@ -119,6 +124,17 @@ WebGPU model attempts WebGPU first and falls back to WASM in the same status dis
   error states, with the aggregate percentage above the bar and the current phase in the
   summary.
 - Local translation is the default and never sends words to a translation server.
+
+### Manual translation
+
+Manual mode is an explicit persisted choice, not only a failure fallback.
+
+- Add Card opens the Russian translation field empty and editable; saving requires a
+  non-empty translation.
+- No translation worker starts, no local model is loaded or downloaded, and no translation
+  endpoint is contacted. Tatoeba examples still follow the configured example mode.
+- Manual translation works offline and can be selected during onboarding or later in
+  Settings → Translation.
 
 ### LibreTranslate and privacy
 
@@ -148,7 +164,8 @@ The default endpoint is `https://libretranslate.com` and can be changed in Setti
   a card can always be saved without examples.
 - The app requests persistent browser storage once on first launch. Denial is non-fatal.
 - Local translation continues offline after the model is prepared. LibreTranslate requires
-  a network connection and is not cached for offline use.
+  a network connection and is not cached for offline use. Manual translation needs neither
+  a prepared model nor a network connection.
 - Deleting browser site data removes all cards, settings, and downloaded model files; export
   a snapshot first from Settings → Your data.
 
@@ -265,7 +282,8 @@ must not be used for a real deployment.
 
 - The UI is English-only.
 - The language pair is fixed to Russian native speakers learning English.
-- Automatic translation depends on a large model download and a capable browser.
+- Automatic translation with local mode depends on a large model download and a capable
+  browser. Manual translation has no download or device requirement.
 - Tatoeba examples depend on a third-party API; offline cards may have no examples.
 - There is no account sync or server backup; snapshots are manual JSON files.
 - The GoldList method is a practical heuristic, not a clinically proven protocol.

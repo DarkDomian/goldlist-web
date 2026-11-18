@@ -35,7 +35,7 @@ The onboarding flow SHALL display Russian as the native language and English as 
 
 ### Requirement: Default settings confirmation
 
-The onboarding flow SHALL present the default 14-calendar-day freeze, midnight cutoff, current theme preference, and selected translation engine, and SHALL allow the user to confirm them before finishing. The theme preference SHALL be shown as Light, Dark, or System, and the translation engine SHALL be shown as Local or LibreTranslate.
+The onboarding flow SHALL present the default 14-calendar-day freeze, midnight cutoff, current theme preference, and selected translation engine, and SHALL allow the user to confirm them before finishing. The theme preference SHALL be shown as Light, Dark, or System, and the translation engine SHALL be shown as Local, LibreTranslate, or Manual.
 
 #### Scenario: Defaults are visible
 
@@ -72,7 +72,7 @@ The onboarding flow SHALL briefly explain the add, rest, distill, and learn-or-l
 
 ### Requirement: Translation setup choice
 
-The onboarding flow SHALL present an explicit choice between local translation and LibreTranslate before the confirmation step. The local option SHALL be selected by default, the flow SHALL show which local models are compatible, and it SHALL NOT offer an incompatible model as the default.
+The onboarding flow SHALL present the shared translation setup used in Settings before the confirmation step, and SHALL offer local translation, LibreTranslate, and manual translation. Local SHALL be selected by default, the flow SHALL show which local models are compatible, and it SHALL NOT offer an incompatible model as the default. The onboarding variant MAY hide cache management and diagnostics.
 
 #### Scenario: User chooses local translation
 
@@ -84,14 +84,24 @@ The onboarding flow SHALL present an explicit choice between local translation a
 - **WHEN** the user selects LibreTranslate during onboarding
 - **THEN** the flow explains that submitted words will be sent to the endpoint and does not download a local model
 
+#### Scenario: User chooses manual translation
+
+- **WHEN** the user selects manual translation during onboarding
+- **THEN** the flow explains that no model or endpoint is used and onboarding can finish without preparation
+
 #### Scenario: No compatible local model
 
 - **WHEN** no local model can run on the device
-- **THEN** the flow marks local translation unavailable and offers LibreTranslate
+- **THEN** the flow marks local translation unavailable and offers LibreTranslate and manual translation
+
+#### Scenario: Shared setup is recognizable
+
+- **WHEN** the user revisits translation settings after onboarding
+- **THEN** the same engine and model choices and the same validation and recovery messages are shown
 
 ### Requirement: Onboarding local model preparation
 
-When local translation is selected, onboarding SHALL prepare the selected model before onboarding completes, show download and initialization progress, and let the user cancel, retry, choose another compatible model, or switch to LibreTranslate.
+When local translation is selected, onboarding SHALL prepare the selected model before onboarding completes, show download and initialization progress, and let the user cancel, retry, choose another compatible model, switch to LibreTranslate, or switch to manual. Manual and remote modes SHALL complete without preparing a model.
 
 #### Scenario: Preparation completes before first card
 
@@ -106,4 +116,9 @@ When local translation is selected, onboarding SHALL prepare the selected model 
 #### Scenario: Preparation fails
 
 - **WHEN** model preparation fails
-- **THEN** the flow explains the failure and offers retry, another compatible model, or LibreTranslate
+- **THEN** the flow explains the failure and offers retry, another compatible model, LibreTranslate, or manual translation
+
+#### Scenario: Manual mode skips preparation
+
+- **WHEN** the user completes onboarding in manual mode
+- **THEN** no model is downloaded or loaded

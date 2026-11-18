@@ -28,7 +28,7 @@ export interface TranslationStatus {
 export type TranslationProgress = TranslationStatus;
 
 export interface TranslationConfigureOptions {
-  engine: "local" | "libre";
+  engine: "local" | "libre" | "manual";
   modelId: string;
   libreUrl: string;
 }

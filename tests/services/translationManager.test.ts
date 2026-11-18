@@ -172,6 +172,30 @@ describe("TranslationManager", () => {
     expect(local.translate).not.toHaveBeenCalled();
   });
 
+  it("configures manual mode without loading or calling a provider", async () => {
+    const { manager, local, libre } = makeManager();
+    await manager.prepare({ consent: true });
+    manager.configure({
+      engine: "manual",
+      modelId: "translategemma-4b-q4f16-webgpu",
+      libreUrl: "https://translate.example",
+    });
+
+    expect(local.cancelPreparation).toHaveBeenCalled();
+    expect(manager.getSelectedModel()).toBeNull();
+    expect(manager.getStatus()).toEqual(
+      expect.objectContaining({ phase: "ready" }),
+    );
+
+    await manager.prepare({ consent: true });
+    await expect(manager.translate("curious")).rejects.toThrow(
+      /Manual translation is selected/,
+    );
+    expect(local.prepare).toHaveBeenCalledTimes(1);
+    expect(local.translate).not.toHaveBeenCalled();
+    expect(libre.translate).not.toHaveBeenCalled();
+  });
+
   it("cancels local preparation when the engine changes", async () => {
     const { manager, local } = makeManager();
     await manager.prepare({ consent: true });

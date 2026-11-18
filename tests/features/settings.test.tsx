@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import SettingsPage from "@/features/settings/SettingsPage";
@@ -369,8 +369,15 @@ describe("SettingsPage", () => {
     renderSettings();
     await screen.findByText("Make it comfortable");
 
-    const automatic = screen.getByRole("button", { name: "Automatic" });
-    const manual = screen.getByRole("button", { name: "Manual" });
+    const exampleGroup = screen.getByRole("group", {
+      name: "Example selection",
+    });
+    const automatic = within(exampleGroup).getByRole("button", {
+      name: "Automatic",
+    });
+    const manual = within(exampleGroup).getByRole("button", {
+      name: "Manual",
+    });
     expect(automatic).toHaveAttribute("aria-pressed", "true");
     expect(manual).toHaveAttribute("aria-pressed", "false");
 
@@ -496,6 +503,47 @@ describe("SettingsPage", () => {
     expect(
       await screen.findByText(/Submitted words are sent to/),
     ).toBeInTheDocument();
+  });
+
+  it("persists manual mode, hides local and remote controls, and keeps notebook data", async () => {
+    const translation = makeTranslation();
+    const configure = vi.spyOn(translation, "configure");
+    const prepare = vi.spyOn(translation, "prepare");
+    await createCard(database, {
+      word: "curious",
+      translation: "любопытный",
+      examples: [],
+    });
+    renderSettings(translation);
+    await screen.findByText("Make it comfortable");
+
+    const engineGroup = screen.getByRole("group", {
+      name: "Translation engine",
+    });
+    await userEvent.click(
+      within(engineGroup).getByRole("button", { name: "Manual" }),
+    );
+
+    await waitFor(async () =>
+      expect((await getSettings(database)).translationEngine).toBe("manual"),
+    );
+    expect(
+      screen.getByText(/You enter each translation yourself/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Active model")).not.toBeInTheDocument();
+    expect(
+      screen.queryByLabelText("LibreTranslate endpoint"),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Delete downloaded model" }),
+    ).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(configure).toHaveBeenCalledWith(
+        expect.objectContaining({ engine: "manual" }),
+      ),
+    );
+    expect(prepare).not.toHaveBeenCalled();
+    expect(await database.cards.count()).toBe(1);
   });
 
   it("shows compatible models and disables incompatible ones", async () => {

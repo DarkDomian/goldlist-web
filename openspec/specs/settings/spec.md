@@ -105,7 +105,7 @@ Settings SHALL let the user choose between automatic and manual example selectio
 
 ### Requirement: Translation engine settings
 
-Settings SHALL let the user switch between local translation and LibreTranslate, apply the change to subsequent translations, and persist the choice. The section SHALL state that remote translation sends the submitted word to the configured endpoint.
+Settings SHALL use the shared translation setup to let the user switch between local translation, LibreTranslate, and manual translation, apply the change to subsequent translations, and persist the choice. The section SHALL state that remote translation sends the submitted word to the configured endpoint and that manual mode makes no translation request.
 
 #### Scenario: Engine can be changed
 
@@ -122,9 +122,14 @@ Settings SHALL let the user switch between local translation and LibreTranslate,
 - **WHEN** LibreTranslate is selected in Settings
 - **THEN** the interface explains that submitted words are sent to that endpoint
 
+#### Scenario: Manual mode is explained
+
+- **WHEN** manual translation is selected in Settings
+- **THEN** the interface explains that the learner enters each translation and no model or endpoint is used
+
 ### Requirement: Local model settings
 
-Settings SHALL show the local model catalog with compatibility status and let the user choose a compatible model. It SHALL show the selected model's backend, cached status, approximate size, and allow deleting cached model files or preparing the model again.
+When local translation is selected, Settings SHALL show the local model catalog with compatibility status and let the user choose a compatible model. It SHALL show the selected model's backend, cached status, approximate size, and allow deleting cached model files or preparing the model again. These controls SHALL be hidden in manual mode and SHALL use the same setup component as onboarding.
 
 #### Scenario: Compatible models are selectable
 
@@ -151,9 +156,14 @@ Settings SHALL show the local model catalog with compatibility status and let th
 - **WHEN** the user tries to select an incompatible model
 - **THEN** the model remains disabled with the device reason and the previous engine stays active
 
+#### Scenario: Manual mode hides model controls
+
+- **WHEN** manual translation is selected
+- **THEN** local model choices, cache controls, and preparation actions are not shown
+
 ### Requirement: LibreTranslate settings
 
-Settings SHALL let the user configure the LibreTranslate endpoint URL and optional API key, and SHALL keep the API key out of the visible value after saving and out of exported snapshots.
+When LibreTranslate is selected, Settings SHALL let the user configure the endpoint URL and optional API key, and SHALL keep the API key out of the visible value after saving and out of exported snapshots. These fields SHALL be hidden in local and manual modes.
 
 #### Scenario: Custom endpoint is saved
 
@@ -169,6 +179,11 @@ Settings SHALL let the user configure the LibreTranslate endpoint URL and option
 
 - **WHEN** the user exports notebook data
 - **THEN** the exported snapshot does not contain the LibreTranslate API key
+
+#### Scenario: Remote fields are hidden elsewhere
+
+- **WHEN** local or manual translation is selected
+- **THEN** endpoint and API key fields are not shown
 
 ### Requirement: Translation diagnostics in Settings
 

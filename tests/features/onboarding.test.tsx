@@ -128,12 +128,23 @@ describe("OnboardingPage", () => {
     const cancel = vi.fn();
     const translation: TranslationService = {
       ...base,
+      getPreparationInfo: async (modelId) => {
+        const info = await base.getPreparationInfo!(modelId);
+        return {
+          ...info,
+          cache: { ...info.cache, cached: false },
+          needsDownload: true,
+        };
+      },
       prepare: () => new Promise<void>(() => undefined),
       cancelPreparation: cancel,
     };
     renderOnboarding(translation);
     await userEvent.click(await screen.findByRole("button", { name: "Continue" }));
     await userEvent.click(screen.getByRole("button", { name: "Download and prepare" }));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Download and use" }),
+    );
 
     expect(screen.getByText(/Preparing translation/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Cancel download" }));
@@ -146,20 +157,71 @@ describe("OnboardingPage", () => {
 
   it("shows a preparation failure and retries successfully", async () => {
     const base = makeTranslation();
-    const prepare = vi
-      .fn<() => Promise<void>>()
-      .mockRejectedValueOnce(new Error("Download failed."))
-      .mockResolvedValueOnce(undefined);
-    renderOnboarding({ ...base, prepare });
+    let cached = false;
+    const prepare = vi.fn(async () => {
+      if (prepare.mock.calls.length === 1) {
+        throw new Error("Download failed.");
+      }
+      cached = true;
+    });
+    const translation: TranslationService = {
+      ...base,
+      getPreparationInfo: async (modelId) => {
+        const info = await base.getPreparationInfo!(modelId);
+        return {
+          ...info,
+          cache: { ...info.cache, cached },
+          needsDownload: !cached,
+        };
+      },
+      prepare,
+    };
+    renderOnboarding(translation);
     await userEvent.click(await screen.findByRole("button", { name: "Continue" }));
 
     await userEvent.click(screen.getByRole("button", { name: "Download and prepare" }));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Download and use" }),
+    );
     expect(await screen.findByText("Download failed.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
 
     await userEvent.click(screen.getByRole("button", { name: "Download and prepare" }));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Download and use" }),
+    );
     expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled();
     expect(prepare).toHaveBeenCalledTimes(2);
+  });
+
+  it("treats an already cached model as ready", async () => {
+    renderOnboarding();
+    await userEvent.click(await screen.findByRole("button", { name: "Continue" }));
+
+    expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Download and prepare" })).toBeEnabled();
+  });
+
+  it("persists manual mode without preparing a model", async () => {
+    const translation = makeTranslation();
+    const prepare = vi.spyOn(translation, "prepare"!);
+    const translate = vi.spyOn(translation, "translate");
+    renderOnboarding(translation);
+    await userEvent.click(await screen.findByRole("button", { name: "Continue" }));
+    await userEvent.click(screen.getByRole("button", { name: "Manual" }));
+
+    expect(
+      screen.getByText(/You enter each translation yourself/),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled();
+    await userEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(screen.getByText("Manual")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Start learning" }));
+
+    expect(await screen.findByText("Today page")).toBeInTheDocument();
+    expect(prepare).not.toHaveBeenCalled();
+    expect(translate).not.toHaveBeenCalled();
+    expect((await getSettings(database)).translationEngine).toBe("manual");
   });
 
   it("can go back to the method explanation", async () => {

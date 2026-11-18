@@ -108,6 +108,33 @@ export function AddCardDialog({
     setPhase("ready");
   };
 
+  const startManualEntry = async (trimmed: string) => {
+    setPhase("translating");
+    setCandidates([]);
+    setExamples([]);
+
+    const fetchedCandidates = await fetchExampleCandidates(trimmed).catch(
+      () => [] as ExampleDraft[],
+    );
+    setCandidates(fetchedCandidates);
+
+    if (exampleSelectionMode === "auto") {
+      const selected = new Set(
+        selectExamples(
+          fetchedCandidates.map((candidate) => candidate.text),
+          trimmed,
+        ),
+      );
+      setExamples(fetchedCandidates.filter((candidate) => selected.has(candidate.text)));
+    }
+
+    setTranslationText("");
+    setMessage(
+      "Manual translation is on. Type the Russian translation before saving this card.",
+    );
+    setPhase("ready");
+  };
+
   const findTranslation = async () => {
     const trimmed = word.trim();
     if (!trimmed) {
@@ -124,6 +151,11 @@ export function AddCardDialog({
     if (existing) {
       setDuplicate(true);
       setPhase("idle");
+      return;
+    }
+
+    if (settings.translationEngine === "manual") {
+      await startManualEntry(trimmed);
       return;
     }
 
@@ -253,7 +285,11 @@ export function AddCardDialog({
   const save = async () => {
     const trimmed = word.trim();
     if (!trimmed || !translationText.trim()) {
-      setMessage("A word and a translation are both required.");
+      setMessage(
+        trimmed && settings.translationEngine === "manual"
+          ? "Enter the Russian translation before saving this card."
+          : "A word and a translation are both required.",
+      );
       return;
     }
 

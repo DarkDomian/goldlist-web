@@ -2,7 +2,7 @@ export type Theme = "light" | "dark" | "system";
 
 export type ExampleSelectionMode = "auto" | "manual";
 
-export type TranslationEngine = "local" | "libre";
+export type TranslationEngine = "local" | "libre" | "manual";
 
 export const DEFAULT_TRANSLATION_MODEL_ID = "translategemma-4b-q4f16-webgpu";
 

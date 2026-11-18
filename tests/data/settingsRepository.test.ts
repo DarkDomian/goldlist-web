@@ -67,6 +67,22 @@ describe("settingsRepository", () => {
     });
   });
 
+  it("accepts and persists manual translation", async () => {
+    await updateSettings(database, { translationEngine: "manual" });
+    expect((await getSettings(database)).translationEngine).toBe("manual");
+    expect(normalizeSettings({ translationEngine: "manual" }).translationEngine).toBe(
+      "manual",
+    );
+  });
+
+  it("persists manual translation while completing onboarding", async () => {
+    await completeOnboarding(database, "light", {
+      translationEngine: "manual",
+    });
+    expect((await getSettings(database)).translationEngine).toBe("manual");
+    expect((await getSettings(database)).onboardingCompleted).toBe(true);
+  });
+
   it("persists light, dark, and system themes", async () => {
     await setTheme(database, "system");
     expect((await database.settings.get("app"))?.theme).toBe("system");

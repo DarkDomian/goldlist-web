@@ -13,7 +13,7 @@ async function mockExamples(page: Page) {
 
 async function onboard(
   page: Page,
-  engine: "local" | "libre" = "local",
+  engine: "local" | "libre" | "manual" = "local",
 ) {
   await mockExamples(page);
   await page.goto("/");
@@ -27,8 +27,12 @@ async function onboard(
 
   if (engine === "libre") {
     await page.getByRole("button", { name: "LibreTranslate" }).click();
+  } else if (engine === "manual") {
+    await page.getByRole("button", { name: "Manual" }).click();
+    await expect(
+      page.getByText(/You enter each translation yourself/),
+    ).toBeVisible();
   } else {
-    await expect(page.getByRole("button", { name: "Continue" })).toBeDisabled();
     await page.getByRole("button", { name: "Download and prepare" }).click();
     await expect(page.getByText(/is ready\. The first card/)).toBeVisible();
   }
@@ -147,10 +151,25 @@ test("onboarding can choose LibreTranslate without a model download", async ({
   await expect(page.getByText(/Submitted words are sent to/)).toBeVisible();
 });
 
+test("onboarding can choose manual translation", async ({ page }) => {
+  await onboard(page, "manual");
+  await page.getByRole("link", { name: "Settings" }).click();
+  const translation = page.getByRole("group", { name: "Translation engine" });
+  await expect(
+    translation.getByRole("button", { name: "Manual" }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await expect(
+    page.getByText(/You enter each translation yourself/),
+  ).toBeVisible();
+});
+
 test("onboarding gates confirmation until the local model is prepared", async ({
   page,
 }) => {
   await mockExamples(page);
+  await page.addInitScript(() => {
+    window.__goldlistE2eUncached = true;
+  });
   await page.goto("/");
   await page.getByRole("button", { name: "Continue" }).click();
 
@@ -159,12 +178,57 @@ test("onboarding gates confirmation until the local model is prepared", async ({
   ).toBeVisible();
   await expect(page.getByRole("button", { name: "Continue" })).toBeDisabled();
   await page.getByRole("button", { name: "Download and prepare" }).click();
+  await expect(
+    page.getByRole("alertdialog", { name: "Download translation model?" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Download and use" }).click();
   await expect(page.getByText(/is ready\. The first card/)).toBeVisible();
   await page.getByRole("button", { name: "Continue" }).click();
   await expect(
     page.getByRole("heading", { name: "Everything is ready." }),
   ).toBeVisible();
   await expect(page.getByRole("button", { name: "Start learning" })).toBeEnabled();
+});
+
+test("Settings switches translation modes and configures an endpoint", async ({
+  page,
+}) => {
+  await onboard(page);
+  await page.getByRole("link", { name: "Settings" }).click();
+  const translation = page.getByRole("group", { name: "Translation engine" });
+
+  await translation.getByRole("button", { name: "Manual" }).click();
+  await expect(
+    page.getByText(/You enter each translation yourself/),
+  ).toBeVisible();
+  await expect(page.getByText("Active model")).not.toBeVisible();
+
+  await translation.getByRole("button", { name: "LibreTranslate" }).click();
+  await page.getByLabel("LibreTranslate endpoint").fill(
+    "https://translate.example",
+  );
+  await page.getByRole("button", { name: "Save endpoint" }).click();
+  await expect(page.getByText("LibreTranslate endpoint saved.")).toBeVisible();
+
+  await translation.getByRole("button", { name: "Local model" }).click();
+  await expect(page.getByText("Active model")).toBeVisible();
+});
+
+test("manual mode requires a typed translation before saving", async ({ page }) => {
+  await onboard(page, "manual");
+  await page.getByRole("button", { name: "Add a word" }).click();
+  await page.getByLabel("English word or phrase").fill("manual");
+  await page.getByRole("button", { name: "Translate" }).click();
+
+  const translation = page.getByLabel("Russian translation");
+  await expect(translation).toHaveValue("");
+  await page.getByRole("button", { name: "Save card" }).click();
+  await expect(
+    page.getByText("Enter the Russian translation before saving this card."),
+  ).toBeVisible();
+  await translation.fill("вручную");
+  await page.getByRole("button", { name: "Save card" }).click();
+  await expect(page.getByRole("heading", { name: "manual" })).toBeVisible();
 });
 
 test("distillation pass and fail, archive, re-learn, and delete", async ({ page }) => {

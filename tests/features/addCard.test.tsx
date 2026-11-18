@@ -11,7 +11,7 @@ import type {
   TranslationService,
   TranslationStatus,
 } from "@/services/translation/types";
-import { getSettings } from "@/data/settingsRepository";
+import { getSettings, updateSettings } from "@/data/settingsRepository";
 import { loadAttemptsFor, TRANSLATION_MODELS } from "@/services/translation/models";
 import { makeServices, makeTranslation, renderProviders } from "../helpers";
 
@@ -136,6 +136,81 @@ describe("AddCardDialog", () => {
     expect(card).toBeDefined();
     expect(card?.status).toBe("copper");
     expect(await database.examples.where("cardId").equals(card!.id).count()).toBe(1);
+  });
+
+  it("skips translation in manual mode and requires a typed translation", async () => {
+    const translation = makeTranslation();
+    const translate = vi.spyOn(translation, "translate");
+    const prepare = vi.spyOn(translation, "prepare");
+    const getPreparationInfo = vi.spyOn(translation, "getPreparationInfo");
+    await updateSettings(database, { translationEngine: "manual" });
+    const { onClose } = await renderDialog({
+      translation,
+      examples: async () => [{ text: "A curious cat.", source: "tatoeba" }],
+    });
+
+    await userEvent.type(
+      screen.getByLabelText("English word or phrase"),
+      "curious",
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Translate" }));
+
+    const field = await screen.findByLabelText("Russian translation");
+    expect(field).toHaveValue("");
+    expect(await screen.findByText("A curious cat.")).toBeInTheDocument();
+    expect(
+      screen.getByText(/Manual translation is on/),
+    ).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Save card" }));
+    expect(
+      await screen.findByText(
+        "Enter the Russian translation before saving this card.",
+      ),
+    ).toBeInTheDocument();
+    expect(await database.cards.count()).toBe(0);
+
+    await userEvent.type(field, "любопытный");
+    await userEvent.click(screen.getByRole("button", { name: "Save card" }));
+
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    const card = await database.cards.where("wordKey").equals("curious").first();
+    expect(card?.translation).toBe("любопытный");
+    expect(await database.examples.where("cardId").equals(card!.id).count()).toBe(1);
+    expect(translate).not.toHaveBeenCalled();
+    expect(prepare).not.toHaveBeenCalled();
+    expect(getPreparationInfo).not.toHaveBeenCalled();
+  });
+
+  it("keeps manual example selection available in manual translation mode", async () => {
+    const candidates: ExampleDraft[] = [
+      { text: "A curious cat.", source: "tatoeba" },
+      { text: "A curious dog.", source: "tatoeba" },
+    ];
+    await updateSettings(database, { translationEngine: "manual" });
+    const { onClose } = await renderDialog({
+      exampleSelectionMode: "manual",
+      examples: async () => candidates,
+    });
+
+    await userEvent.type(
+      screen.getByLabelText("English word or phrase"),
+      "curious",
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Translate" }));
+
+    const field = await screen.findByLabelText("Russian translation");
+    expect(field).toHaveValue("");
+    await userEvent.click(
+      await screen.findByRole("button", { name: "A curious dog." }),
+    );
+    await userEvent.type(field, "любопытный");
+    await userEvent.click(screen.getByRole("button", { name: "Save card" }));
+
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    const card = await database.cards.where("wordKey").equals("curious").first();
+    expect(card?.translation).toBe("любопытный");
+    expect(await database.examples.where("cardId").equals(card!.id).toArray()).toHaveLength(1);
   });
 
   it("lets manual selection store only chosen candidates", async () => {
