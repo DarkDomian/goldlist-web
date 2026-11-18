@@ -1,12 +1,48 @@
+import type { TranslationEngine } from "@/domain/types";
+import type { TranslationCapabilities } from "./capabilities";
+import type { ModelCacheDeleteResult, ModelCacheStatus } from "./modelCache";
+import {
+  getTranslationModel,
+  loadAttemptsFor,
+  TRANSLATION_MODELS,
+  type TranslationLoadAttempt,
+  type TranslationModel,
+} from "./models";
 import type {
+  TranslationConfigureOptions,
+  TranslationPreparationInfo,
   TranslationProgress,
   TranslationService,
   TranslationStatus,
 } from "./types";
 
+const fakeCapabilities: TranslationCapabilities = {
+  webgpu: true,
+  shaderF16: true,
+  wasm: true,
+  wasmSimd: true,
+  wasmThreads: true,
+  deviceMemoryGb: 8,
+  cacheStorage: true,
+};
+
+function fakeModel(modelId?: string): TranslationModel {
+  return getTranslationModel(modelId ?? "") ?? TRANSLATION_MODELS[0]!;
+}
+
+function fakeCache(model: TranslationModel): ModelCacheStatus {
+  return {
+    supported: true,
+    cached: true,
+    unknown: false,
+    sizeBytes: model.sizeBytes,
+  };
+}
+
 export class FakeTranslationService implements TranslationService {
   private readonly listeners = new Set<(status: TranslationStatus) => void>();
   private status: TranslationStatus = { phase: "queued" };
+  private engine: TranslationEngine = "local";
 
   getStatus = (): TranslationStatus => this.status;
 
@@ -28,6 +64,9 @@ export class FakeTranslationService implements TranslationService {
     text: string,
     onProgress?: (progress: TranslationProgress) => void,
   ): Promise<string> {
+    if (this.engine === "libre" && !navigator.onLine) {
+      throw new Error("LibreTranslate is unreachable while offline.");
+    }
     this.setStatus({ phase: "queued" });
     onProgress?.({ phase: "queued" });
     await Promise.resolve();
@@ -36,6 +75,67 @@ export class FakeTranslationService implements TranslationService {
     await Promise.resolve();
     this.setStatus({ phase: "ready" });
     return `${text} (ru)`;
+  }
+
+  configure(options: TranslationConfigureOptions): void {
+    this.engine = options.engine;
+  }
+
+  async prepare(): Promise<void> {
+    this.setStatus({ phase: "ready", progress: 100 });
+  }
+
+  cancelPreparation(): void {
+    this.setStatus({ phase: "queued" });
+  }
+
+  async getPreparationInfo(modelId?: string): Promise<TranslationPreparationInfo> {
+    const model = fakeModel(modelId);
+    return {
+      model,
+      compatibility: {
+        model,
+        compatible: true,
+        attempts: loadAttemptsFor(model),
+      },
+      cache: fakeCache(model),
+      needsDownload: false,
+    };
+  }
+
+  async getModelCatalog() {
+    return TRANSLATION_MODELS.map((model) => ({
+      model,
+      compatible: true,
+      attempts: loadAttemptsFor(model),
+    }));
+  }
+
+  async getCapabilities(): Promise<TranslationCapabilities> {
+    return fakeCapabilities;
+  }
+
+  async getCacheStatus(modelId?: string): Promise<ModelCacheStatus> {
+    return fakeCache(fakeModel(modelId));
+  }
+
+  async deleteModelCache(): Promise<ModelCacheDeleteResult> {
+    return { deleted: true, deletedEntries: 1, fullCache: false };
+  }
+
+  async testLibreTranslateConnection(): Promise<void> {}
+
+  setLibreTranslateApiKey(_key: string): void {
+    void _key;
+  }
+
+  getActiveAttempt(): TranslationLoadAttempt | undefined {
+    const model = TRANSLATION_MODELS[0]!;
+    return loadAttemptsFor(model)[0];
+  }
+
+  getSelectedModel(): TranslationModel {
+    return TRANSLATION_MODELS[0]!;
   }
 
   dispose(): void {

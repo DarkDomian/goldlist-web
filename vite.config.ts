@@ -10,11 +10,26 @@ const pkg = JSON.parse(
 
 const rawBase = process.env.BASE_PATH ?? "/";
 const base = rawBase.endsWith("/") ? rawBase : `${rawBase}/`;
+const buildId =
+  process.env.BUILD_ID ??
+  process.env.GITHUB_SHA?.slice(0, 12) ??
+  new Date().toISOString().replace(/[-:.TZ]/g, "");
 
 export default defineConfig({
   base,
   plugins: [
     react(),
+    {
+      name: "goldlist-version-manifest",
+      apply: "build",
+      generateBundle() {
+        this.emitFile({
+          type: "asset",
+          fileName: "version.json",
+          source: JSON.stringify({ version: pkg.version, buildId }),
+        });
+      },
+    },
     VitePWA({
       registerType: "prompt",
       injectRegister: null,
@@ -39,6 +54,7 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ["**/*.{js,css,html,svg,png,ico,woff2}"],
+        globIgnores: ["**/version.json"],
         navigateFallback: `${base}index.html`,
         cleanupOutdatedCaches: true,
         clientsClaim: true,
@@ -48,6 +64,7 @@ export default defineConfig({
   ],
   define: {
     __APP_VERSION__: JSON.stringify(pkg.version),
+    __BUILD_ID__: JSON.stringify(buildId),
   },
   resolve: {
     alias: {

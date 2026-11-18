@@ -11,13 +11,32 @@ async function mockExamples(page: Page) {
   );
 }
 
-async function onboard(page: Page) {
+async function onboard(
+  page: Page,
+  engine: "local" | "libre" = "local",
+) {
   await mockExamples(page);
   await page.goto("/");
   await expect(
     page.getByRole("heading", { name: "A quieter way to grow your English." }),
   ).toBeVisible();
   await page.getByRole("button", { name: "Continue" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Choose how GoldList translates." }),
+  ).toBeVisible();
+
+  if (engine === "libre") {
+    await page.getByRole("button", { name: "LibreTranslate" }).click();
+  } else {
+    await expect(page.getByRole("button", { name: "Continue" })).toBeDisabled();
+    await page.getByRole("button", { name: "Download and prepare" }).click();
+    await expect(page.getByText(/is ready\. The first card/)).toBeVisible();
+  }
+
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Everything is ready." }),
+  ).toBeVisible();
   await page.getByRole("button", { name: "Start learning" }).click();
   await expect(page.getByRole("heading", { name: "Words from today" })).toBeVisible();
 }
@@ -117,6 +136,37 @@ test("onboarding, adding a word, duplicate blocking, and theme persistence", asy
   );
 });
 
+test("onboarding can choose LibreTranslate without a model download", async ({
+  page,
+}) => {
+  await onboard(page, "libre");
+  await page.getByRole("link", { name: "Settings" }).click();
+  await expect(
+    page.getByRole("button", { name: "LibreTranslate" }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByText(/Submitted words are sent to/)).toBeVisible();
+});
+
+test("onboarding gates confirmation until the local model is prepared", async ({
+  page,
+}) => {
+  await mockExamples(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Continue" }).click();
+
+  await expect(
+    page.getByRole("heading", { name: "Choose how GoldList translates." }),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Continue" })).toBeDisabled();
+  await page.getByRole("button", { name: "Download and prepare" }).click();
+  await expect(page.getByText(/is ready\. The first card/)).toBeVisible();
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Everything is ready." }),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Start learning" })).toBeEnabled();
+});
+
 test("distillation pass and fail, archive, re-learn, and delete", async ({ page }) => {
   await onboard(page);
   await addWord(page, "alpha");
@@ -171,6 +221,9 @@ test("midnight cutoff moves the Current Day into the archive", async ({ page }) 
   await mockExamples(page);
   await page.clock.install({ time: new Date("2026-03-07T23:59:00") });
   await page.goto("/");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: "Download and prepare" }).click();
+  await expect(page.getByText(/is ready\. The first card/)).toBeVisible();
   await page.getByRole("button", { name: "Continue" }).click();
   await page.getByRole("button", { name: "Start learning" }).click();
   await addWord(page, "midnight");

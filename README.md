@@ -10,7 +10,7 @@ Everything stays in the browser: no account and no application server.
 
 - English-language onboarding, Current Day, Distillation, Archive, Card detail, and Settings views.
 - Copper → silver → gold distillation stages with a 14-calendar-day freeze at local midnight.
-- Automatic English-to-Russian translation in a Web Worker, with WebGPU and WASM fallbacks.
+- Automatic English-to-Russian translation with a local TranslateGemma model (WebGPU/WASM) or an optional LibreTranslate endpoint.
 - Up to three Tatoeba example sentences per card, cached for offline use. Examples can be selected automatically or chosen manually from candidates.
 - Custom examples can be added, edited, and deleted while creating a card or from card detail.
 - Fixed-height card previews fade only when content overflows; card detail keeps the full content.
@@ -36,10 +36,13 @@ npm install
 npm run dev
 ```
 
-Open the URL printed by Vite. The first translation downloads the TranslateGemma model;
-later translations reuse the browser cache. Use Settings → Theme to choose Light, Dark, or
-System; System follows your device preference and updates when it changes. Settings → Example
-selection switches between automatic and manual Tatoeba choices.
+Open the URL printed by Vite. Onboarding asks you to choose local translation or
+LibreTranslate before the first card. Local translation downloads the selected
+TranslateGemma model once; later translations reuse the browser cache. Use Settings →
+Theme to choose Light, Dark, or System; System follows your device preference and updates
+when it changes. Settings → Example selection switches between automatic and manual Tatoeba
+choices. Settings → Translation lets you change the engine, model, endpoint, and session API
+key.
 
 ### Scripts
 
@@ -92,22 +95,47 @@ docs/         Master spec, backlog, and manual accessibility/mobile checklists
 openspec/     Change proposals, specs, design, and task history
 ```
 
-## Translation model
+## Translation
 
-GoldList uses
+Local translation uses
 [`onnx-community/translategemma-text-4b-it-ONNX`](https://huggingface.co/onnx-community/translategemma-text-4b-it-ONNX)
-through `@huggingface/transformers`. The worker tries WebGPU with `q4f16` and falls back
-to WASM with `q4`. The model is loaded lazily on the first translation, not at app startup.
+through `@huggingface/transformers`. The catalog has a WebGPU `q4f16` variant and a
+WebAssembly `q4` variant; the app selects the best compatible model for the device. The
+WebGPU model attempts WebGPU first and falls back to WASM in the same status display.
 
-- The first translation can download hundreds of megabytes to a few gigabytes depending
-  on the selected dtype and browser cache state. Show the progress bar and keep the tab open.
-- The model is cached by the browser after the first successful download.
-- One shared status bar reports queued, downloading, initializing, ready, and error states,
-  with the aggregate percentage above the bar and the current phase in the summary.
-- WebGPU load failures continue in the same status display while the worker switches to WASM.
-- A timeout or download/model failure switches the Add Card form to manual translation;
-  the app remains usable without the model.
-- Model/dtype defaults live in `src/services/translation/worker.ts` and can be changed there.
+- Onboarding prepares the local model before completion. Settings can prepare or delete it
+  later. Do not start a download until the user has chosen the local option or confirmed
+  the estimated size.
+- The first download can be hundreds of megabytes to a few gigabytes depending on the
+  selected model and browser cache state. Keep the tab open and watch the shared progress
+  bar.
+- Model files live in the browser Cache Storage (`transformers-cache`), not in IndexedDB.
+  Deleting them does not remove cards, settings, examples, or attempts.
+- Once prepared, local translation works offline and reuses the prepared model. If WebGPU
+  fails during loading, the app reports the fallback and continues with WASM.
+- A timeout, download failure, or model failure switches Add Card to manual translation;
+  the entered word is preserved and the app remains usable without the model.
+- One shared status bar reports queued, downloading, initializing, ready, translating, and
+  error states, with the aggregate percentage above the bar and the current phase in the
+  summary.
+- Local translation is the default and never sends words to a translation server.
+
+### LibreTranslate and privacy
+
+LibreTranslate is opt-in. When it is selected, only the submitted English word or phrase
+is sent to the configured endpoint; other notebook data and Tatoeba cache entries are not.
+The default endpoint is `https://libretranslate.com` and can be changed in Settings.
+
+- The optional API key is stored only in `sessionStorage` and the translation manager's
+  memory. It is not written to IndexedDB, included in exported JSON, or displayed in clear
+  text after saving, and it is cleared when the browser session ends.
+- Public LibreTranslate instances may rate-limit or log requests. Prefer a trusted
+  self-hosted endpoint if that matters.
+- If the remote endpoint is offline, unreachable, CORS-blocked, or rejects the key, the
+  app reports the failure and offers retry, LibreTranslate, or manual entry. It never
+  silently switches to another provider.
+- Model/dtype catalog entries live in `src/services/translation/models.ts`; the worker and
+  provider adapters live in `src/services/translation/`.
 - TranslateGemma is a Gemma model. Its use is subject to the
   [Gemma Terms of Use](https://ai.google.dev/gemma/terms). Review the model card before
   redistributing model files or hosting the app at scale.
@@ -119,7 +147,10 @@ to WASM with `q4`. The model is loaded lazily on the first translation, not at a
 - Tatoeba examples are cached in IndexedDB for 30 days. Requests time out and fail soft;
   a card can always be saved without examples.
 - The app requests persistent browser storage once on first launch. Denial is non-fatal.
-- Deleting browser site data removes all cards and settings; export a snapshot first from Settings → Your data.
+- Local translation continues offline after the model is prepared. LibreTranslate requires
+  a network connection and is not cached for offline use.
+- Deleting browser site data removes all cards, settings, and downloaded model files; export
+  a snapshot first from Settings → Your data.
 
 ## Data portability
 
@@ -130,7 +161,7 @@ distillation attempts. Tatoeba cache entries are excluded.
 {
   "schemaVersion": 1,
   "exportedAt": "2026-11-15T12:00:00.000Z",
-  "appVersion": "0.1.1",
+  "appVersion": "0.1.2",
   "payload": {
     "settings": {},
     "cards": [],
@@ -154,6 +185,35 @@ Example sentences are fetched from the
 under [CC BY 2.0 FR](https://creativecommons.org/licenses/by/2.0/fr/); attribution is shown
 in this README and the app links back to Tatoeba through the sentence source metadata.
 
+## Installed app updates
+
+Each production build emits `dist/version.json` with the package version and a build ID.
+The same build ID is compiled into the app as `__BUILD_ID__`; set `BUILD_ID` when building to
+provide your own value, otherwise the CI commit SHA or a timestamp is used.
+
+- The app checks for a new service worker at launch, every six hours, and when the browser
+  comes back online. Settings → About also has a manual **Check for updates** action.
+- `version.json` is fetched with `cache: "no-store"` and is deliberately excluded from the
+  Workbox precache, so a new deployment is visible without a stale manifest.
+- An update is offered only when a newer build metadata file and a waiting service worker are
+  both present. The prompt shows the current and available versions, with **Update now** and
+  **Later**. **Later** hides the prompt for the current browser session.
+- Update prompts wait while the Add Card dialog is open or a distillation answer is being
+  entered or submitted, so activation cannot interrupt unfinished input.
+- **Update now** asks the waiting worker to activate. After the `controllerchange` event the
+  page reloads once, with no automatic reload loop. If activation does not complete, the
+  current version keeps running and the prompt reports the failure.
+- Activation only replaces the app shell. It never clears IndexedDB, Tatoeba caches, the
+  downloaded translation model, or the current notebook. Cards, settings, examples,
+  attempts, and exports remain available after the reload.
+- Background check failures are quiet and never block the app. A failed manual check shows
+  an error in Settings.
+
+To roll back, redeploy the previous `dist/` output (including its `sw.js`, `version.json`, and
+hashed `assets/`). Browsers keep the newer worker until they receive the older one and reload;
+notebook data is unaffected because the schema is unchanged. Do not serve `version.json` with
+an immutable cache header; a short `no-cache` or `max-age=0` policy is appropriate.
+
 ## Deployment
 
 The build output in `dist/` is fully static.
@@ -163,12 +223,15 @@ The build output in `dist/` is fully static.
 3. Configure an SPA fallback so unknown paths serve `index.html`.
 4. Serve over HTTPS: service workers and persistent storage require a secure context
    (`localhost` is treated as secure for development).
-5. Do not strip `sw.js`, `manifest.webmanifest`, or the `assets/` directory.
+5. Do not strip `sw.js`, `manifest.webmanifest`, `version.json`, or the `assets/` directory.
+   Serve `version.json` without an immutable cache policy so update checks see new builds.
 6. Run `npm run check:bundle` in CI after `npm run build`; it reads the initial JS files
    from `dist/index.html`, excludes lazy chunks and model files, and enforces the 500 kB
    gzipped budget.
 7. Playwright starts its own preview server; in CI run `npm run test:e2e` after installing
    Chromium. Set `CI=1` to disable server reuse.
+8. Verify a production deployment by loading the installed app, checking Settings → About,
+   and confirming that a new `version.json` appears without a full site-data reset.
 
 ### GitHub Pages
 

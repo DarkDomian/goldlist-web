@@ -56,7 +56,7 @@ export function applyTheme(theme: Theme): void {
 }
 
 export function SettingsProvider({ children }: { children: ReactNode }) {
-  const { database } = useServices();
+  const { database, translation } = useServices();
   const liveSettings = useLiveQuery(() => readSettings(database), [database]);
   const [error, setError] = useState<Error | null>(null);
 
@@ -73,6 +73,25 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   }, [database]);
 
   const theme = liveSettings?.theme;
+  const translationEngine = liveSettings?.translationEngine;
+  const translationModelId = liveSettings?.translationModelId;
+  const libreTranslateUrl = liveSettings?.libreTranslateUrl;
+
+  useEffect(() => {
+    if (!translationEngine || !translationModelId || !libreTranslateUrl) {
+      return;
+    }
+    translation.configure?.({
+      engine: translationEngine,
+      modelId: translationModelId,
+      libreUrl: libreTranslateUrl,
+    });
+  }, [
+    translation,
+    translationEngine,
+    translationModelId,
+    libreTranslateUrl,
+  ]);
 
   useEffect(() => {
     if (!theme) {

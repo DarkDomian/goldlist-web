@@ -2,6 +2,24 @@
 
 All notable changes to GoldList are documented in this file.
 
+## [0.1.2] - 2026-11-18
+
+### Added
+
+- Translation setup on onboarding with local model or LibreTranslate choices.
+- Device capability detection, a local model catalog, WebGPU-to-WASM fallback, and model cache management.
+- Download consent, cancellation, retry, alternate-model, and manual translation recovery.
+- Explicit installed-PWA update checks, version metadata, update prompts, interaction locking, and Settings update controls.
+
+### Changed
+
+- Settings now manages translation engines, local models, cache, and LibreTranslate endpoints and session keys.
+- Update checks run at launch, every six hours, after connectivity returns, and on manual request.
+
+### Fixed
+
+- Model cache deletion and updates no longer affect cards, settings, examples, attempts, or exported data.
+
 ## [0.1.1] - 2026-11-17
 
 ### Added

@@ -1,12 +1,17 @@
-import { useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { beginInteraction } from "@/app/interactionLock";
 import { createCard, findCardByWord } from "@/data/cardRepository";
 import { DuplicateWordError } from "@/data/errors";
 import type { ExampleDraft, ExampleSelectionMode } from "@/domain/types";
+import { useSettings } from "@/app/SettingsContext";
 import { useServices } from "@/services/ServicesContext";
 import { selectExamples } from "@/services/tatoeba";
+import { TranslationConsentRequiredError } from "@/services/translation/manager";
+import { modelDownloadLabel } from "@/services/translation/models";
+import type { TranslationPreparationInfo } from "@/services/translation/types";
 import { TranslationStatusBar } from "@/ui/TranslationStatusBar";
 
-type Phase = "idle" | "translating" | "ready" | "manual" | "saving";
+type Phase = "idle" | "consent" | "translating" | "ready" | "manual" | "saving";
 
 function sameExampleText(a: string, b: string): boolean {
   return a.trim().toLocaleLowerCase("en") === b.trim().toLocaleLowerCase("en");
@@ -25,6 +30,7 @@ export function AddCardDialog({
   onClose: () => void;
   exampleSelectionMode?: ExampleSelectionMode;
 }) {
+  const { settings, updateSettings } = useSettings();
   const { database, translation, examples: fetchExampleCandidates } = useServices();
   const [word, setWord] = useState("");
   const [translationText, setTranslationText] = useState("");
@@ -38,41 +44,43 @@ export function AddCardDialog({
     translation.getStatus,
   );
   const [duplicate, setDuplicate] = useState(false);
+  const [consentInfo, setConsentInfo] =
+    useState<TranslationPreparationInfo | null>(null);
+  const [preparingDownload, setPreparingDownload] = useState(false);
+  const cancelledDownload = useRef(false);
+
+  useEffect(() => {
+    if (!open) {
+      return;
+    }
+    return beginInteraction();
+  }, [open]);
 
   if (!open) {
     return null;
   }
 
-  const findTranslation = async () => {
-    const trimmed = word.trim();
-    if (!trimmed) {
-      setMessage("Enter an English word or phrase.");
-      return;
-    }
-
-    setMessage(null);
-    setDuplicate(false);
+  const translateWord = async (trimmed: string) => {
     setPhase("translating");
     setCandidates([]);
     setExamples([]);
-
-    const existing = await findCardByWord(database, trimmed).catch(() => undefined);
-    if (existing) {
-      setDuplicate(true);
-      setPhase("idle");
-      return;
-    }
 
     const examplesPromise = fetchExampleCandidates(trimmed).catch(
       () => [] as ExampleDraft[],
     );
     let translated: string | null = null;
-    let translationError = false;
+    let translationError: string | null = null;
 
     try {
       translated = await translation.translate(trimmed);
-    } catch {
-      translationError = true;
+    } catch (error) {
+      if (error instanceof TranslationConsentRequiredError) {
+        setConsentInfo(error.info);
+        setPhase("consent");
+        return;
+      }
+      translationError =
+        error instanceof Error ? error.message : "The translation engine failed.";
     }
 
     const fetchedCandidates = await examplesPromise;
@@ -89,13 +97,113 @@ export function AddCardDialog({
     }
 
     if (translationError || !translated) {
-      setMessage("Automatic translation failed. Type the Russian translation to continue.");
+      setMessage(
+        `Automatic translation failed${translationError ? `: ${translationError}` : ""}. Type the Russian translation to continue.`,
+      );
       setPhase("manual");
       return;
     }
 
     setTranslationText(translated);
     setPhase("ready");
+  };
+
+  const findTranslation = async () => {
+    const trimmed = word.trim();
+    if (!trimmed) {
+      setMessage("Enter an English word or phrase.");
+      return;
+    }
+
+    setMessage(null);
+    setDuplicate(false);
+    setCandidates([]);
+    setExamples([]);
+
+    const existing = await findCardByWord(database, trimmed).catch(() => undefined);
+    if (existing) {
+      setDuplicate(true);
+      setPhase("idle");
+      return;
+    }
+
+    if (
+      settings.translationEngine === "local" &&
+      translation.getPreparationInfo
+    ) {
+      try {
+        const info = await translation.getPreparationInfo();
+        if (info.needsDownload) {
+          setConsentInfo(info);
+          setPhase("consent");
+          return;
+        }
+      } catch {
+        // Translation will report a more specific failure below.
+      }
+    }
+
+    await translateWord(trimmed);
+  };
+
+  const downloadAndTranslate = async () => {
+    if (!consentInfo) {
+      return;
+    }
+    cancelledDownload.current = false;
+    setPreparingDownload(true);
+    setMessage(null);
+    setPhase("idle");
+    try {
+      await translation.prepare?.({
+        modelId: consentInfo.model.id,
+        consent: true,
+      });
+      if (cancelledDownload.current) {
+        return;
+      }
+      setConsentInfo(null);
+      await translateWord(word.trim());
+    } catch (error) {
+      if (cancelledDownload.current) {
+        return;
+      }
+      setConsentInfo(null);
+      setPhase("manual");
+      setMessage(
+        `The model download failed${error instanceof Error ? `: ${error.message}` : ""}. Type the Russian translation to continue.`,
+      );
+    } finally {
+      setPreparingDownload(false);
+    }
+  };
+
+  const cancelDownload = () => {
+    cancelledDownload.current = true;
+    translation.cancelPreparation?.();
+    setPreparingDownload(false);
+    setConsentInfo(null);
+    setPhase("manual");
+    setMessage(
+      "Download cancelled. Your word is still here; enter the translation manually or try again.",
+    );
+  };
+
+  const switchToLibreTranslate = async () => {
+    setConsentInfo(null);
+    setMessage(null);
+    try {
+      await updateSettings({ translationEngine: "libre" });
+      translation.configure?.({
+        engine: "libre",
+        modelId: settings.translationModelId,
+        libreUrl: settings.libreTranslateUrl,
+      });
+    } catch {
+      setMessage("Could not switch to LibreTranslate. Try again or enter the translation manually.");
+      return;
+    }
+    await translateWord(word.trim());
   };
 
   const toggleCandidate = (candidate: ExampleDraft) => {
@@ -205,8 +313,93 @@ export function AddCardDialog({
             />
           </label>
 
+          {phase === "consent" && consentInfo ? (
+            <div
+              className="import-confirm"
+              role="alertdialog"
+              aria-label="Download translation model?"
+            >
+              <p>
+                To translate automatically, download {consentInfo.model.label} (
+                {modelDownloadLabel(consentInfo.model)}). Or use LibreTranslate for this word.
+              </p>
+              <div className="button-row">
+                <button
+                  type="button"
+                  className="button button--primary button--small"
+                  onClick={() => void downloadAndTranslate()}
+                >
+                  Download model
+                </button>
+                <button
+                  type="button"
+                  className="button button--ghost button--small"
+                  onClick={() => void switchToLibreTranslate()}
+                >
+                  Use LibreTranslate
+                </button>
+                <button
+                  type="button"
+                  className="button button--ghost button--small"
+                  onClick={() => {
+                    setConsentInfo(null);
+                    setPhase("manual");
+                    setMessage("Enter the Russian translation below.");
+                  }}
+                >
+                  Enter manually
+                </button>
+                <button
+                  type="button"
+                  className="button button--ghost button--small"
+                  onClick={() => {
+                    setConsentInfo(null);
+                    setPhase("idle");
+                    setMessage("Download cancelled. Your word is still here.");
+                  }}
+                >
+                  Not now
+                </button>
+              </div>
+            </div>
+          ) : null}
+
+          {preparingDownload ? (
+            <>
+              <TranslationStatusBar status={status} />
+              <div className="button-row">
+                <button
+                  type="button"
+                  className="button button--ghost button--small"
+                  onClick={cancelDownload}
+                >
+                  Cancel download
+                </button>
+              </div>
+            </>
+          ) : null}
+
           {phase === "translating" && status.phase !== "ready" ? (
             <TranslationStatusBar status={status} />
+          ) : null}
+
+          {phase === "manual" ? (
+            <div className="button-row">
+              <button
+                type="button"
+                className="button button--ghost button--small"
+                onClick={() => void findTranslation()}
+              >
+                Try again
+              </button>
+              <button
+                type="button"
+                className="button button--ghost button--small"
+                onClick={() => void switchToLibreTranslate()}
+              >
+                Use LibreTranslate
+              </button>
+            </div>
           ) : null}
 
           {editing ? (

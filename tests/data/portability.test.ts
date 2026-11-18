@@ -133,6 +133,32 @@ describe("snapshot parsing", () => {
     expect(snapshot.payload.settings).not.toHaveProperty("unknown");
   });
 
+  it("preserves translation settings from current snapshots", () => {
+    const snapshot = parseSnapshot(
+      withSettings({
+        translationEngine: "libre",
+        translationModelId: "translategemma-4b-q4-wasm",
+        libreTranslateUrl: "https://translate.example.test",
+      }),
+    );
+
+    expect(snapshot.payload.settings).toMatchObject({
+      translationEngine: "libre",
+      translationModelId: "translategemma-4b-q4-wasm",
+      libreTranslateUrl: "https://translate.example.test",
+    });
+  });
+
+  it("rejects invalid translation settings", () => {
+    const invalidEngine = withSettings({
+      translationEngine: "smoke-signal" as never,
+    });
+    expect(() => parseSnapshot(invalidEngine)).toThrow(/translationEngine/i);
+
+    const invalidUrl = withSettings({ libreTranslateUrl: "not a url" });
+    expect(() => parseSnapshot(invalidUrl)).toThrow(/libreTranslateUrl/i);
+  });
+
   it("rejects missing payloads, invalid records, and orphaned dependents", () => {
     expect(() => parseSnapshot({ ...makeRawSnapshot(), payload: undefined })).toThrow(
       /payload/i,
@@ -168,7 +194,12 @@ describe("snapshot parsing", () => {
     old.schemaVersion = 0;
     delete old.payload.settings.exampleSelectionMode;
 
-    expect(parseSnapshot(old).payload.settings.exampleSelectionMode).toBe("auto");
+    expect(parseSnapshot(old).payload.settings).toMatchObject({
+      exampleSelectionMode: "auto",
+      translationEngine: "local",
+      translationModelId: "translategemma-4b-q4f16-webgpu",
+      libreTranslateUrl: "https://libretranslate.com",
+    });
 
     const newer = makeRawSnapshot();
     newer.schemaVersion = 2;

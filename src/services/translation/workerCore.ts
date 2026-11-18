@@ -1,5 +1,6 @@
 import type { TranslationStatus } from "./types";
 import { createProgressAggregator } from "./progress";
+import type { TranslationLoadAttempt } from "./models";
 
 export const TRANSLATION_MODEL_ID = "onnx-community/translategemma-text-4b-it-ONNX";
 
@@ -14,53 +15,74 @@ export interface RawTranslationProgress {
   progress?: number;
 }
 
+export interface LoadedTranslationModel<T> {
+  model: T;
+  attempt: TranslationLoadAttempt;
+}
+
+function backendLabel(backend: TranslationLoadAttempt["backend"]): string {
+  return backend === "webgpu" ? "WebGPU" : "WebAssembly";
+}
+
 export async function loadTranslationModel<T>({
-  hasWebGpu,
+  attempts,
   load,
   onStatus,
 }: {
-  hasWebGpu: boolean;
+  attempts: readonly TranslationLoadAttempt[];
   load: (
-    device: TranslationDevice,
+    attempt: TranslationLoadAttempt,
     onProgress: (progress: RawTranslationProgress) => void,
   ) => Promise<T>;
   onStatus: (status: TranslationStatus) => void;
-}): Promise<T> {
+}): Promise<LoadedTranslationModel<T>> {
   const aggregator = createProgressAggregator();
   let lastProgress: number | undefined;
+  let lastError: unknown;
 
-  const report = (progress: RawTranslationProgress) => {
-    lastProgress = aggregator.update(progress.file ?? progress.name ?? "model", {
-      loaded: progress.loaded,
-      total: progress.total,
-      progress: progress.progress,
-    });
-    onStatus({
-      phase: "downloading",
-      progress: lastProgress,
-      message: progress.status ?? progress.file,
-    });
-  };
+  if (attempts.length === 0) {
+    throw new Error("No compatible translation model is available.");
+  }
 
-  if (hasWebGpu) {
-    try {
-      const generator = await load("webgpu", report);
-      onStatus({ phase: "ready", progress: 100 });
-      return generator;
-    } catch {
+  for (const [index, attempt] of attempts.entries()) {
+    const report = (progress: RawTranslationProgress) => {
+      lastProgress = aggregator.update(progress.file ?? progress.name ?? "model", {
+        loaded: progress.loaded,
+        total: progress.total,
+        progress: progress.progress,
+      });
+      onStatus({
+        phase: "downloading",
+        progress: lastProgress,
+        message: progress.status ?? progress.file,
+      });
+    };
+
+    if (index > 0) {
       onStatus({
         phase: "initializing",
         progress: lastProgress,
-        message: "WebGPU is unavailable. Falling back to WebAssembly.",
+        message: `${backendLabel(attempts[index - 1]!.backend)} did not start. Falling back to ${backendLabel(attempt.backend)}.`,
       });
+    } else if (attempt.backend === "wasm") {
+      onStatus({ phase: "initializing", message: "Preparing WebAssembly." });
     }
-  } else {
-    onStatus({ phase: "initializing", message: "Preparing WebAssembly." });
+
+    try {
+      const model = await load(attempt, report);
+      onStatus({ phase: "ready", progress: 100 });
+      return { model, attempt };
+    } catch (error) {
+      lastError = error;
+      if (index === attempts.length - 1) {
+        throw error;
+      }
+    }
   }
 
-  const generator = await load("wasm", report);
-  onStatus({ phase: "ready", progress: 100 });
-  return generator;
+  throw lastError instanceof Error
+    ? lastError
+    : new Error("The translation model could not be loaded.");
 }
 
 export interface ChatMessageContent {

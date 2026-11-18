@@ -31,6 +31,9 @@ describe("settingsRepository", () => {
       freezeDays: 14,
       theme: "light",
       exampleSelectionMode: "auto",
+      translationEngine: "local",
+      translationModelId: "translategemma-4b-q4f16-webgpu",
+      libreTranslateUrl: "https://libretranslate.com",
       onboardingCompleted: false,
     });
     expect(await database.settings.get("app")).toEqual(settings);
@@ -46,6 +49,22 @@ describe("settingsRepository", () => {
     const settings = await getSettings(database);
     expect(settings.onboardingCompleted).toBe(true);
     expect(settings.theme).toBe("dark");
+  });
+
+  it("persists the translation choice while completing onboarding", async () => {
+    await completeOnboarding(database, "dark", {
+      translationEngine: "libre",
+      translationModelId: "translategemma-4b-q4-wasm",
+      libreTranslateUrl: "https://translate.example.test",
+    });
+    const settings = await getSettings(database);
+    expect(settings).toMatchObject({
+      onboardingCompleted: true,
+      theme: "dark",
+      translationEngine: "libre",
+      translationModelId: "translategemma-4b-q4-wasm",
+      libreTranslateUrl: "https://translate.example.test",
+    });
   });
 
   it("persists light, dark, and system themes", async () => {
@@ -76,6 +95,9 @@ describe("settingsRepository", () => {
     await expect(getSettings(database)).resolves.toMatchObject({
       theme: "system",
       exampleSelectionMode: "auto",
+      translationEngine: "local",
+      translationModelId: "translategemma-4b-q4f16-webgpu",
+      libreTranslateUrl: "https://libretranslate.com",
       onboardingCompleted: true,
     });
   });
@@ -85,11 +107,17 @@ describe("settingsRepository", () => {
       ...normalizeSettings(),
       theme: "sepia",
       exampleSelectionMode: "sometimes",
+      translationEngine: "carrier-pigeon",
+      translationModelId: "  ",
+      libreTranslateUrl: "not a url",
     } as unknown as Settings);
 
     await expect(getSettings(database)).resolves.toMatchObject({
       theme: "light",
       exampleSelectionMode: "auto",
+      translationEngine: "local",
+      translationModelId: "translategemma-4b-q4f16-webgpu",
+      libreTranslateUrl: "https://libretranslate.com",
     });
   });
 });

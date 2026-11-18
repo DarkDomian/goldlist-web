@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { beginInteraction } from "@/app/interactionLock";
 import { useLiveQuery } from "dexie-react-hooks";
 import { listCardsWithExamples, submitDistillation } from "@/data/cardRepository";
 import { selectDue } from "@/domain/selectors";
@@ -22,6 +23,14 @@ export default function DistillationPage() {
   const [feedback, setFeedback] = useState<Feedback | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const answering = answer.length > 0 || submitting;
+
+  useEffect(() => {
+    if (!answering) {
+      return;
+    }
+    return beginInteraction();
+  }, [answering]);
 
   if (!cards) {
     return (

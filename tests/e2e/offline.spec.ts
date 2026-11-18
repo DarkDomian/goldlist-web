@@ -40,12 +40,31 @@ async function makeDue(page: Page, word: string) {
   }, word);
 }
 
-test("adds, distills, and browses the archive offline", async ({ page, context }) => {
+async function onboard(page: Page, engine: "local" | "libre") {
+  await page.route("https://api.tatoeba.org/**", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ data: [] }),
+    }),
+  );
   await page.goto("/");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Choose how GoldList translates." }),
+  ).toBeVisible();
+  if (engine === "libre") {
+    await page.getByRole("button", { name: "LibreTranslate" }).click();
+  } else {
+    await page.getByRole("button", { name: "Download and prepare" }).click();
+    await expect(page.getByText(/is ready\. The first card/)).toBeVisible();
+  }
   await page.getByRole("button", { name: "Continue" }).click();
   await page.getByRole("button", { name: "Start learning" }).click();
   await expect(page.getByRole("heading", { name: "Words from today" })).toBeVisible();
+}
 
+async function waitForAppShell(page: Page) {
   await page.evaluate(async () => {
     if (!("serviceWorker" in navigator)) {
       return;
@@ -59,6 +78,12 @@ test("adds, distills, and browses the archive offline", async ({ page, context }
       });
     }
   });
+}
+
+test("adds, distills, and browses the archive offline", async ({ page, context }) => {
+  await onboard(page, "local");
+
+  await waitForAppShell(page);
 
   await context.setOffline(true);
   await page.reload();
@@ -82,4 +107,38 @@ test("adds, distills, and browses the archive offline", async ({ page, context }
   ).toBeVisible();
   await expect(page.getByRole("link", { name: "Open card offline" })).toBeVisible();
   await expect(page.getByText("offline (ru)")).not.toBeVisible();
+});
+
+test("cached local translation keeps working offline", async ({ page, context }) => {
+  await onboard(page, "local");
+  await waitForAppShell(page);
+  await context.setOffline(true);
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Words from today" })).toBeVisible();
+
+  await addWord(page, "cached");
+});
+
+test("LibreTranslate failure offline falls back to manual translation", async ({
+  page,
+  context,
+}) => {
+  await onboard(page, "libre");
+  await waitForAppShell(page);
+  await context.setOffline(true);
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Words from today" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Add a word" }).click();
+  await page.getByLabel("English word or phrase").fill("remote");
+  await page.getByRole("button", { name: "Translate" }).click();
+
+  await expect(
+    page.getByText(/Automatic translation failed.*Type the Russian translation/),
+  ).toBeVisible();
+  const manual = page.getByLabel("Russian translation");
+  await expect(manual).toBeVisible();
+  await manual.fill("удалённый");
+  await page.getByRole("button", { name: "Save card" }).click();
+  await expect(page.getByRole("heading", { name: "remote" })).toBeVisible();
 });

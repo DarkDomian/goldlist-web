@@ -8,6 +8,13 @@ import {
   type AppServices,
 } from "@/services/ServicesContext";
 import { AsyncMutex } from "@/services/scheduler";
+import type { TranslationCapabilities } from "@/services/translation/capabilities";
+import type { ModelCacheStatus } from "@/services/translation/modelCache";
+import {
+  getTranslationModel,
+  loadAttemptsFor,
+  TRANSLATION_MODELS,
+} from "@/services/translation/models";
 import type {
   TranslationService,
   TranslationStatus,
@@ -20,8 +27,26 @@ export function makeTestDatabase(): GoldlistDatabase {
   return new GoldlistDatabase(`goldlist-test-${databaseCounter}-${Date.now()}`);
 }
 
+const testCapabilities: TranslationCapabilities = {
+  webgpu: true,
+  shaderF16: true,
+  wasm: true,
+  wasmSimd: true,
+  wasmThreads: true,
+  deviceMemoryGb: 8,
+  cacheStorage: true,
+};
+
+const cachedStatus: ModelCacheStatus = {
+  supported: true,
+  cached: true,
+  unknown: false,
+  sizeBytes: 2_600_000_000,
+};
+
 export function makeTranslation(translation = "перевод"): TranslationService {
   let status: TranslationStatus = { phase: "queued" };
+  let selectedModelId = TRANSLATION_MODELS[0]!.id;
   const listeners = new Set<(next: TranslationStatus) => void>();
   const setStatus = (next: TranslationStatus) => {
     status = next;
@@ -47,6 +72,59 @@ export function makeTranslation(translation = "перевод"): TranslationServ
     },
     dispose() {
       listeners.clear();
+    },
+    configure(options) {
+      if (getTranslationModel(options.modelId)) {
+        selectedModelId = options.modelId;
+      }
+    },
+    async prepare(options) {
+      void options;
+      setStatus({ phase: "downloading", progress: 40 });
+      await Promise.resolve();
+      setStatus({ phase: "ready", progress: 100 });
+    },
+    cancelPreparation() {
+      setStatus({ phase: "queued" });
+    },
+    async getPreparationInfo(modelId) {
+      const model =
+        getTranslationModel(modelId ?? selectedModelId) ?? TRANSLATION_MODELS[0]!;
+      return {
+        model,
+        compatibility: {
+          model,
+          compatible: true,
+          attempts: loadAttemptsFor(model),
+        },
+        cache: cachedStatus,
+        needsDownload: false,
+      };
+    },
+    async getModelCatalog() {
+      return TRANSLATION_MODELS.map((model) => ({
+        model,
+        compatible: true,
+        attempts: loadAttemptsFor(model),
+      }));
+    },
+    async getCapabilities() {
+      return testCapabilities;
+    },
+    async getCacheStatus(modelId) {
+      void modelId;
+      return cachedStatus;
+    },
+    async deleteModelCache() {
+      return { deleted: true, deletedEntries: 1, fullCache: false };
+    },
+    async testLibreTranslateConnection() {},
+    setLibreTranslateApiKey() {},
+    getActiveAttempt() {
+      return loadAttemptsFor(TRANSLATION_MODELS[0]!)[0];
+    },
+    getSelectedModel() {
+      return getTranslationModel(selectedModelId) ?? TRANSLATION_MODELS[0]!;
     },
   };
 }

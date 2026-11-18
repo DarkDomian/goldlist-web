@@ -2,6 +2,12 @@ export type Theme = "light" | "dark" | "system";
 
 export type ExampleSelectionMode = "auto" | "manual";
 
+export type TranslationEngine = "local" | "libre";
+
+export const DEFAULT_TRANSLATION_MODEL_ID = "translategemma-4b-q4f16-webgpu";
+
+export const DEFAULT_LIBRE_TRANSLATE_URL = "https://libretranslate.com";
+
 export type CardStatus = "copper" | "silver" | "gold" | "learned" | "unlearned";
 
 export type DistillableStatus = "copper" | "silver" | "gold";
@@ -14,6 +20,9 @@ export interface Settings {
   freezeDays: 14;
   theme: Theme;
   exampleSelectionMode: ExampleSelectionMode;
+  translationEngine: TranslationEngine;
+  translationModelId: string;
+  libreTranslateUrl: string;
   onboardingCompleted: boolean;
 }
 
@@ -25,6 +34,9 @@ export const DEFAULT_SETTINGS: Settings = {
   freezeDays: 14,
   theme: "light",
   exampleSelectionMode: "auto",
+  translationEngine: "local",
+  translationModelId: DEFAULT_TRANSLATION_MODEL_ID,
+  libreTranslateUrl: DEFAULT_LIBRE_TRANSLATE_URL,
   onboardingCompleted: false,
 };
 

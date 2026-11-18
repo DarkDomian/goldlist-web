@@ -1,16 +1,19 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { getInteractionCount } from "@/app/interactionLock";
 import { AddCardDialog } from "@/features/add-card/AddCardDialog";
 import { createCard } from "@/data/cardRepository";
 import type { GoldlistDatabase } from "@/data/db";
 import type { ExampleDraft, ExampleSelectionMode } from "@/domain/types";
-import { ServicesProvider, type AppServices } from "@/services/ServicesContext";
+import type { AppServices } from "@/services/ServicesContext";
 import type {
   TranslationService,
   TranslationStatus,
 } from "@/services/translation/types";
-import { makeServices } from "../helpers";
+import { getSettings } from "@/data/settingsRepository";
+import { loadAttemptsFor, TRANSLATION_MODELS } from "@/services/translation/models";
+import { makeServices, makeTranslation, renderProviders } from "../helpers";
 
 let database: GoldlistDatabase;
 
@@ -22,7 +25,7 @@ afterEach(async () => {
   await database.delete();
 });
 
-function renderDialog({
+async function renderDialog({
   onClose = vi.fn(),
   translation,
   examples,
@@ -35,14 +38,18 @@ function renderDialog({
 } = {}) {
   const services = makeServices({ database, translation, examples });
   render(
-    <ServicesProvider services={services}>
-      <AddCardDialog
-        open
-        onClose={onClose}
-        exampleSelectionMode={exampleSelectionMode}
-      />
-    </ServicesProvider>,
+    renderProviders({
+      services,
+      children: (
+        <AddCardDialog
+          open
+          onClose={onClose}
+          exampleSelectionMode={exampleSelectionMode}
+        />
+      ),
+    }),
   );
+  await screen.findByLabelText("English word or phrase");
   return { onClose };
 }
 
@@ -83,8 +90,35 @@ function makeControllableTranslation(initial: TranslationStatus) {
 }
 
 describe("AddCardDialog", () => {
+  it("holds the update interaction lock while the dialog is open", async () => {
+    const services = makeServices({ database });
+    const view = render(
+      renderProviders({
+        services,
+        children: <AddCardDialog open={false} onClose={() => {}} />,
+      }),
+    );
+    expect(getInteractionCount()).toBe(0);
+
+    view.rerender(
+      renderProviders({
+        services,
+        children: <AddCardDialog open onClose={() => {}} />,
+      }),
+    );
+    await waitFor(() => expect(getInteractionCount()).toBe(1));
+
+    view.rerender(
+      renderProviders({
+        services,
+        children: <AddCardDialog open={false} onClose={() => {}} />,
+      }),
+    );
+    await waitFor(() => expect(getInteractionCount()).toBe(0));
+  });
+
   it("translates, shows examples, and saves a card", async () => {
-    const { onClose } = renderDialog();
+    const { onClose } = await renderDialog();
     await userEvent.type(
       screen.getByLabelText("English word or phrase"),
       "curious",
@@ -110,7 +144,7 @@ describe("AddCardDialog", () => {
       { text: "A curious dog.", source: "tatoeba" },
       { text: "A curious bird.", source: "tatoeba" },
     ];
-    const { onClose } = renderDialog({
+    const { onClose } = await renderDialog({
       exampleSelectionMode: "manual",
       examples: async () => candidates,
     });
@@ -141,7 +175,7 @@ describe("AddCardDialog", () => {
       { text: "A curious bird.", source: "tatoeba" },
       { text: "A curious fish.", source: "tatoeba" },
     ];
-    const { onClose } = renderDialog({
+    const { onClose } = await renderDialog({
       exampleSelectionMode: "manual",
       examples: async () => candidates,
     });
@@ -162,7 +196,7 @@ describe("AddCardDialog", () => {
   });
 
   it("allows saving a manual card with no Tatoeba examples", async () => {
-    const { onClose } = renderDialog({
+    const { onClose } = await renderDialog({
       exampleSelectionMode: "manual",
       examples: async () => [],
     });
@@ -178,7 +212,7 @@ describe("AddCardDialog", () => {
   });
 
   it("adds a custom example during card creation", async () => {
-    const { onClose } = renderDialog({ examples: async () => [] });
+    const { onClose } = await renderDialog({ examples: async () => [] });
     await userEvent.type(screen.getByLabelText("English word or phrase"), "curious");
     await userEvent.click(screen.getByRole("button", { name: "Translate" }));
     await screen.findByLabelText("Russian translation");
@@ -205,7 +239,7 @@ describe("AddCardDialog", () => {
       translation: "любопытный",
       examples: [],
     });
-    renderDialog();
+    await renderDialog();
 
     await userEvent.type(screen.getByLabelText("English word or phrase"), "  CURIOUS ");
     await userEvent.click(screen.getByRole("button", { name: "Translate" }));
@@ -216,7 +250,7 @@ describe("AddCardDialog", () => {
 
   it("shows one shared status bar with the percentage above the bar", async () => {
     const controllable = makeControllableTranslation({ phase: "queued" });
-    renderDialog({ translation: controllable.service });
+    await renderDialog({ translation: controllable.service });
 
     await userEvent.type(screen.getByLabelText("English word or phrase"), "curious");
     await userEvent.click(screen.getByRole("button", { name: "Translate" }));
@@ -237,7 +271,7 @@ describe("AddCardDialog", () => {
 
   it("keeps one status bar while the WebGPU fallback initializes", async () => {
     const controllable = makeControllableTranslation({ phase: "queued" });
-    renderDialog({ translation: controllable.service });
+    await renderDialog({ translation: controllable.service });
 
     await userEvent.type(screen.getByLabelText("English word or phrase"), "curious");
     await userEvent.click(screen.getByRole("button", { name: "Translate" }));
@@ -274,7 +308,7 @@ describe("AddCardDialog", () => {
       subscribeStatus: () => () => {},
       dispose() {},
     };
-    const { onClose } = renderDialog({ translation });
+    const { onClose } = await renderDialog({ translation });
 
     await userEvent.type(screen.getByLabelText("English word or phrase"), "curious");
     await userEvent.click(screen.getByRole("button", { name: "Translate" }));
@@ -293,8 +327,198 @@ describe("AddCardDialog", () => {
     );
   });
 
+  it("asks before downloading an uncached model and keeps the word on cancel", async () => {
+    const base = makeTranslation();
+    const model = TRANSLATION_MODELS[0]!;
+    const translation: TranslationService = {
+      ...base,
+      getPreparationInfo: async () => ({
+        model,
+        compatibility: {
+          model,
+          compatible: true,
+          attempts: loadAttemptsFor(model),
+        },
+        cache: {
+          supported: true,
+          cached: false,
+          unknown: false,
+          sizeBytes: model.sizeBytes,
+        },
+        needsDownload: true,
+      }),
+      prepare: vi.fn(async () => undefined),
+    };
+    await renderDialog({ translation });
+
+    const input = screen.getByLabelText("English word or phrase");
+    await userEvent.type(input, "curious");
+    await userEvent.click(screen.getByRole("button", { name: "Translate" }));
+
+    expect(
+      await screen.findByRole("alertdialog", {
+        name: "Download translation model?",
+      }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/2\.6 GB/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Not now" }));
+
+    expect(input).toHaveValue("curious");
+    expect(await database.cards.count()).toBe(0);
+  });
+
+  it("downloads the model after consent and translates", async () => {
+    const base = makeTranslation();
+    const model = TRANSLATION_MODELS[0]!;
+    const prepare = vi.fn(async () => undefined);
+    const translation: TranslationService = {
+      ...base,
+      getPreparationInfo: async () => ({
+        model,
+        compatibility: {
+          model,
+          compatible: true,
+          attempts: loadAttemptsFor(model),
+        },
+        cache: {
+          supported: true,
+          cached: false,
+          unknown: false,
+          sizeBytes: model.sizeBytes,
+        },
+        needsDownload: true,
+      }),
+      prepare,
+    };
+    await renderDialog({ translation });
+
+    await userEvent.type(
+      screen.getByLabelText("English word or phrase"),
+      "curious",
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Translate" }));
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Download model" }),
+    );
+
+    await waitFor(() =>
+      expect(screen.getByLabelText("Russian translation")).toHaveValue(
+        "curious (перевод)",
+      ),
+    );
+    expect(prepare).toHaveBeenCalledWith({ modelId: model.id, consent: true });
+  });
+
+  it("cancels a model download without losing the word", async () => {
+    const base = makeTranslation();
+    const model = TRANSLATION_MODELS[0]!;
+    const cancelPreparation = vi.fn();
+    const translation: TranslationService = {
+      ...base,
+      getPreparationInfo: async () => ({
+        model,
+        compatibility: {
+          model,
+          compatible: true,
+          attempts: loadAttemptsFor(model),
+        },
+        cache: {
+          supported: true,
+          cached: false,
+          unknown: false,
+          sizeBytes: model.sizeBytes,
+        },
+        needsDownload: true,
+      }),
+      prepare: () => new Promise<void>(() => undefined),
+      cancelPreparation,
+    };
+    await renderDialog({ translation });
+
+    const input = screen.getByLabelText("English word or phrase");
+    await userEvent.type(input, "curious");
+    await userEvent.click(screen.getByRole("button", { name: "Translate" }));
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Download model" }),
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "Cancel download" }),
+    );
+
+    expect(cancelPreparation).toHaveBeenCalled();
+    expect(input).toHaveValue("curious");
+    expect(screen.getByText(/Download cancelled/)).toBeInTheDocument();
+  });
+
+  it("switches to LibreTranslate from the consent prompt", async () => {
+    const base = makeTranslation();
+    const model = TRANSLATION_MODELS[0]!;
+    const translation: TranslationService = {
+      ...base,
+      getPreparationInfo: async () => ({
+        model,
+        compatibility: {
+          model,
+          compatible: true,
+          attempts: loadAttemptsFor(model),
+        },
+        cache: {
+          supported: true,
+          cached: false,
+          unknown: false,
+          sizeBytes: model.sizeBytes,
+        },
+        needsDownload: true,
+      }),
+      prepare: vi.fn(async () => undefined),
+    };
+    await renderDialog({ translation });
+
+    await userEvent.type(
+      screen.getByLabelText("English word or phrase"),
+      "curious",
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Translate" }));
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Use LibreTranslate" }),
+    );
+
+    await waitFor(() =>
+      expect(screen.getByLabelText("Russian translation")).toHaveValue(
+        "curious (перевод)",
+      ),
+    );
+    expect((await getSettings(database)).translationEngine).toBe("libre");
+  });
+
+  it("retries a failed translation without losing the word", async () => {
+    const translate = vi
+      .fn<TranslationService["translate"]>()
+      .mockRejectedValueOnce(new Error("model unavailable"))
+      .mockResolvedValueOnce("любопытный");
+    const translation: TranslationService = {
+      ...makeTranslation(),
+      translate,
+    };
+    await renderDialog({ translation });
+
+    const input = screen.getByLabelText("English word or phrase");
+    await userEvent.type(input, "curious");
+    await userEvent.click(screen.getByRole("button", { name: "Translate" }));
+    expect(await screen.findByText(/model unavailable/)).toBeInTheDocument();
+    expect(input).toHaveValue("curious");
+
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() =>
+      expect(screen.getByLabelText("Russian translation")).toHaveValue(
+        "любопытный",
+      ),
+    );
+    expect(translate).toHaveBeenCalledTimes(2);
+  });
+
   it("requires a word", async () => {
-    renderDialog();
+    await renderDialog();
     await userEvent.click(screen.getByRole("button", { name: "Translate" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Enter an English word or phrase.",
@@ -302,7 +526,7 @@ describe("AddCardDialog", () => {
   });
 
   it("closes on cancel", async () => {
-    const { onClose } = renderDialog();
+    const { onClose } = await renderDialog();
     await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(onClose).toHaveBeenCalled();
   });
