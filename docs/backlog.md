@@ -4,24 +4,76 @@ Post-MVP ideas captured during the MVP review. This is an inbox, not a specifica
 
 ## To implement
 
-### Translation engine and model selection
+### Translation setup consistency
 
-- [ ] `feature` Deliver translation-engine selection end-to-end across the onboarding tour, Settings, runtime loading, compatibility checks, caching, and error recovery.
-  - **Onboarding tour:** after theme/setup and before the first card, show a required translation step. It states that a language model will be downloaded, shows the estimated storage for each local option, and offers two explicit choices: "Download local model" and "Use LibreTranslate". No download starts before the choice. "Download local model" shows size and progress plus a cancel action; cancelling returns to the choice. "Use LibreTranslate" skips the download and records the online provider.
-  - **Model catalog:** list all supported local models with name, approximate size, precision/backend, and compatibility. Auto-select the best compatible model. Incompatible models remain visible and disabled with the reason "not supported by this device"; selecting one never changes the active model. Include a smaller CPU/WASM or lower-precision option for devices without WebGPU/F16.
-  - **Capability detection:** detect WebGPU availability and adapter limits, FP16 support, WASM SIMD/threads, device memory, and available storage. Use the result to choose the default model and dtype. If WebGPU fails during loading, switch to the compatible WASM model and report the switch in the shared translation status bar.
-  - **Settings:** show the same local-model/LibreTranslate selector, active engine, compatibility status, and cached-model storage. Changing to a local model opens download consent with the size; choosing an incompatible model shows the device reason and keeps the previous engine. Provide "Delete downloaded model" and re-download when the cache has been evicted.
-  - **LibreTranslate:** use a public LibreTranslate endpoint by default and allow a custom URL/key for self-hosted instances in Settings. Show online/privacy/rate-limit notes. If the endpoint is unavailable, offer the cached local model or manual translation; never silently send text to another provider.
-  - **Caching and offline:** reuse the downloaded model across reloads, days, and the installed PWA; show cache/storage status. A cached local model works offline. If the model is missing or evicted, show the estimated download and ask before downloading again.
-  - **Failures and diagnostics:** distinguish download, initialization, inference, and timeout failures with actionable messages. A local failure offers Retry, LibreTranslate, and manual translation. Add a repeatable real-browser smoke test for download, inference, fallback, and offline reuse.
+- [ ] `tech` Extract one shared translation setup component and state model for onboarding and Settings.
+  - **One selector:** the Local/API/Manual choice, model catalog, compatibility reasons, download consent, preparation progress, cache state, endpoint/key fields, and recovery actions must come from one component and one state model rather than separate onboarding and Settings implementations.
+  - **Shared behavior:** engine/model changes from either entry point use the same validation, consent, cancellation, persistence, timeout, and error handling. Onboarding and Settings must not drift in wording or recovery options.
+  - **Tests:** component tests cover the shared selector from both entry points, including incompatible models, uncached downloads, cancellation, and preparation errors.
 
-### Installed app updates
+- [ ] `ux` Replace the separate onboarding translation screen with the shared Settings translation section to follow DRY.
+  - **Onboarding flow:** show the same translation settings UI used in Settings during onboarding, before confirmation, instead of maintaining a second selector page.
+  - **Required gate:** onboarding still requires a ready local model, a configured API, or an explicit manual mode before the user can finish.
+  - **Short flow:** the shared section remains compact on first launch and does not expose advanced cache or diagnostic controls that are unnecessary during onboarding.
 
-- [ ] `feature` Make installed-PWA updates explicit, versioned, and data-safe.
-  - Check for a new service worker on every launch and every 6 hours while the app is open; show the current and available version in Settings.
-  - When an update is ready, show a non-blocking prompt "Version X is ready" with "Update now" and "Later". "Update now" activates the waiting worker and reloads once. "Later" dismisses the prompt; the app asks again on the next launch, never during an active card or distillation.
-  - If the device is offline or the update download fails, keep the current version and cache, and retry on the next connection or launch. Keep the previous cache until activation succeeds; if activation fails, stay on the current version and show an error.
-  - Dexie migrations preserve existing cards, settings, examples, and attempts. Do not clear IndexedDB during an update. Export remains available before updating.
+### Translation model catalog and language coverage
+
+- [ ] `feature` Expand the model catalog and show a short in-app summary of each model's language coverage and intended use.
+  - **Model summary:** show the supported source/target languages or pairs, approximate size, backend, compatibility, and a plain-language explanation. For example: "Helsinki-NLP EN–RU translates English to Russian and Russian to English only"; "Gemma is an open Google model that supports many languages and is a good fit for multilingual notebooks."
+  - **Choice guidance:** explain when to choose a fixed-pair, compact model versus a larger multilingual model, including quality, speed, memory, and download tradeoffs.
+  - **Catalog data:** model metadata must distinguish fixed pairs from multi-language coverage, and must not claim a language or direction that has not been tested.
+  - **Future notebooks:** the catalog structure supports selecting a model per notebook language pair rather than assuming English/Russian forever.
+  - **Tests:** cover multilingual models, fixed-pair models, unknown language metadata, and recommendation text on compatible and incompatible devices.
+
+- [ ] `feature` Support different language pairs, excluding identity pairs such as English-to-English.
+  - **Notebook languages:** each notebook stores its native and target languages. Existing notebooks migrate to Russian/English, and new notebooks choose a supported pair.
+  - **Pair validation:** reject identity pairs such as `en→en` in normal translation mode, and either direction of a reversible pair can be selected without losing data.
+  - **Model and API filtering:** only show models and API contracts that declare support for the selected pair. Unsupported pairs explain why and offer a compatible alternative.
+  - **Whole flow:** onboarding, Add Card, Card detail, example language lookup, distillation prompts, answer normalization, export/import, and Settings use the notebook pair instead of hard-coded Russian/English.
+  - **Tests:** cover migration, pair validation, direction switching, model filtering, and a full Add Card → distill flow in a non-default pair.
+
+- [ ] `feature` Add monolingual study pairs for meaning-based learning.
+  - **Study mode:** allow the same language on both sides (for example `en→en`) as an explicit definition/meaning mode, not as an ordinary translation pair.
+  - **Meaning instead of translation:** generate or accept a natural-language explanation, definition, or paraphrase in the target language, with examples, rather than a one-word translation.
+  - **Distillation:** the learner explains the meaning in their own words. Grading must evaluate semantic understanding rather than exact string equality, with a deterministic fallback when model-assisted grading is unavailable.
+  - **Card model:** define how definitions, accepted meanings, learner explanations, and grading feedback are stored and displayed without revealing the expected meaning before recall.
+  - **Scope:** this is a separate high-complexity change; keep it independent from ordinary language-pair support and budget explicit evaluation/quality work.
+
+### Translation mode selection
+
+- [ ] `feature` Add explicit translation modes: Local model / Translation API / Manual.
+  - **Settings default:** the three-way selector sets the default mode. Manual mode never loads a local model or calls an API; Add Card opens with an empty translation field for the user to complete.
+  - **Per-card override:** Add Card also offers Local / API / Manual for the current card. The card choice applies only to that card and does not change the Settings default.
+  - **API switch only:** the card selector never configures an API. If API mode is selected without a valid configured contract, show a clear message with a link to Settings → Translation API and keep the card usable in manual mode.
+  - **Mode changes:** switching modes preserves the entered word and examples, invalidates stale translation results, and never silently falls back to a different provider.
+  - **Tests:** cover Settings persistence, per-card overrides not changing the default, manual mode making no worker/network request, missing API configuration redirecting to Settings, and safe mode switching.
+
+### Translation model download resilience
+
+- [ ] `feature` Remove app-imposed model preparation timeouts and make interrupted downloads resumable.
+  - **Long downloads:** if no provider-side limit exists, allow the model to download for as long as necessary, including 30 minutes or more on slow connections. The app must not abort a healthy download because of its own timeout.
+  - **Provider interruption:** distinguish local cancellation, provider/network interruption, and actual failure. Report "connection interrupted" only when the provider or network ends the transfer, and keep the current engine usable.
+  - **Resume:** when the browser cache supports partial files, resume from the last completed file or byte after a retry, reload, or connection loss instead of starting the multi-gigabyte download again. Keep cancellation explicit and do not delete completed cache entries.
+  - **Progress and tests:** retain aggregate progress, elapsed time, and cancel controls; simulate slow transfers and mid-download disconnects in tests.
+
+- [ ] `tech` Complete and record a real-device smoke test for local model download, inference, WebGPU-to-WASM fallback, and offline reuse.
+
+### Custom translation API
+
+- [ ] `feature` Generalize LibreTranslate into a configurable translation API provider.
+  - **Naming:** replace provider-specific UI wording with "Translation API" or "Remote API" while keeping editable endpoint and optional key fields. Local translation remains the default.
+  - **Manual setup:** allow the user to set the endpoint, key, request timeout, headers, and privacy/rate-limit notes manually; the key remains session-only unless the user explicitly chooses otherwise.
+  - **Custom contract:** support the built-in LibreTranslate request/response shape and a user-defined contract for method, body/query fields, headers, and response field mapping, so another JSON API can be used without code changes.
+  - **Safety:** validate the contract before saving or testing, redact secrets in diagnostics and exports, and never silently switch to another provider when the configured API fails.
+
+### Interactive onboarding tour
+
+- [ ] `feature` Replace passive onboarding with an interactive guided tour using disposable sample data.
+  - **Guided actions:** highlight the real controls and ask the learner to click Add a word, type a sample word, wait for the translation, and save the card. Continue through a simulated distillation rather than only describing it.
+  - **Simulated time:** demonstrate the 14-day rest and distillation with a clearly marked demo timeline, without changing real notebook schedules or showing demo cards as genuine user data.
+  - **Demo data:** keep sample cards isolated during the tour. At the end, ask whether to keep them as example cards or delete them, and persist that choice.
+  - **Resilience:** provide skip/back controls and a path that still works when local preparation is unavailable, API mode is not configured, or the user chooses manual translation. Handle reduced motion, screen readers, keyboard navigation, and mobile layouts.
+  - **Tests:** cover every tour step, skip/resume, simulated time, keep/delete cleanup, no demo-data leakage into real exports, and manual/API/local paths.
 
 ### Adding words from external sources
 
@@ -36,6 +88,8 @@ Post-MVP ideas captured during the MVP review. This is an inbox, not a specifica
 
 ## Resolved
 
+- [*] `feature` Translation-engine selection across onboarding and Settings: local model catalog, capability detection, consent/download/cancel/retry, WebGPU-to-WASM fallback, cache management, LibreTranslate endpoint/session key, manual recovery, documentation, and automated coverage.
+- [*] `feature` Installed-PWA updates: version metadata, launch/6-hour/online/manual checks, user-controlled prompt, interaction lock, safe activation, Settings status, and regression coverage.
 - [*] `ux` Fixed-height card previews with overflow fade, accessible content, and user examples before Tatoeba examples.
 - [*] `feature` Automatic or manual selection from Tatoeba example candidates, capped at three.
 - [*] `feature` Custom user examples with create, edit, and delete from Add Card and Card detail.
