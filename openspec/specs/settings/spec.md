@@ -1,7 +1,7 @@
 # settings Specification
 
 ## Purpose
-Lets users switch the interface theme and view the app version and fixed language pair without exposing unsupported configuration.
+Lets users switch the interface theme, choose the translation engine and local model, manage translation cache and endpoint settings, and view the app version.
 
 ## Requirements
 

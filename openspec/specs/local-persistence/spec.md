@@ -1,7 +1,7 @@
 # local-persistence Specification
 
 ## Purpose
-Guarantees that all user data is stored and hydrated locally so the app works without accounts or a backend and survives reloads and offline use.
+Guarantees that notebook data is stored and hydrated locally so the app works without accounts or a backend and survives reloads and offline use; only explicitly submitted translation text may leave the device.
 
 ## Requirements
 

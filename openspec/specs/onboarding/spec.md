@@ -1,7 +1,7 @@
 # onboarding Specification
 
 ## Purpose
-Introduces the GoldList method on first launch and confirms the fixed Russian-to-English learning setup before the user starts adding cards.
+Introduces the GoldList method on first launch and confirms the fixed Russian-to-English learning setup and translation engine before the user starts adding cards.
 
 ## Requirements
 

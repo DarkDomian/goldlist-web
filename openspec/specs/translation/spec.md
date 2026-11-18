@@ -1,7 +1,7 @@
 # translation Specification
 
 ## Purpose
-Provides local English-to-Russian translation for card creation so that adding a word stays fast and user data never leaves the browser.
+Provides English-to-Russian translation for card creation using a user-selected local model or LibreTranslate, while keeping local translation the default.
 
 ## Requirements
 
