@@ -41,6 +41,12 @@ Run these after a production build (`npm run build && npm run preview`) on a pho
 - In Settings → Translation, confirm Active model, Backend, and Cache. Delete the downloaded model and confirm cards, examples, attempts, and settings are untouched. Prepare again and confirm the download restarts.
 - Select Manual in Settings and confirm the local model list, cache controls, and LibreTranslate endpoint/key fields disappear. Reload and confirm manual mode persists.
 - Add a word in manual mode and confirm the translation field starts empty, saving without a translation is blocked with an actionable message, and saving a typed translation works without a model or endpoint request.
+- In Add Card, confirm **Translation mode** starts from the Settings engine and offers Local model, LibreTranslate, and Manual with the current card's choice pressed. Confirm the hint says the choice applies only to this card.
+- Start a translation or preparation and confirm the card mode selector is disabled until the work finishes or reaches the consent prompt.
+- After translating and selecting examples, switch the card mode. Confirm the word, candidates, and selected examples remain, an automatically generated translation is cleared, and a user-typed translation is kept.
+- Save a card with a mode different from Settings, then open Settings and another Add Card session. Confirm Settings and the next card still use the saved default.
+- From the consent prompt or a failure, try **Use LibreTranslate**, **Enter manually**, retry, and cancel. Confirm only the card mode changes and the Settings engine, model, and endpoint remain unchanged.
+- If the saved LibreTranslate endpoint is missing or unusable, confirm Add Card explains the issue, links to Settings → Translation, sends no request, and still allows a manual translation.
 - The default local catalog selects `TranslateGemma 4B · WebGPU` (`translategemma-4b-q4f16-webgpu`, attempt `webgpu/q4f16`) when WebGPU and FP16 are available; otherwise it selects `TranslateGemma 4B · WebAssembly` (`wasm/q4`).
 - With a real browser online, add a new word and confirm one shared status bar shows the percentage above the bar and the phase in the summary, then a Russian translation fills in.
 - If WebGPU is unavailable, confirm the same status bar reports the fallback while the WASM path produces a translation. If WebGPU loads but fails later, confirm the ordered second attempt is `wasm/q4`.

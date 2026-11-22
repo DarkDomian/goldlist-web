@@ -3,6 +3,7 @@ import type { GoldlistDatabase } from "@/data/db";
 import {
   completeOnboarding,
   getSettings,
+  normalizeLibreTranslateUrl,
   normalizeSettings,
   setTheme,
   updateSettings,
@@ -33,10 +34,28 @@ describe("settingsRepository", () => {
       exampleSelectionMode: "auto",
       translationEngine: "local",
       translationModelId: "translategemma-4b-q4f16-webgpu",
-      libreTranslateUrl: "https://libretranslate.com",
+      libreTranslateUrl: "https://libretranslate.com/translate",
       onboardingCompleted: false,
     });
     expect(await database.settings.get("app")).toEqual(settings);
+  });
+
+  it("normalizes the legacy official endpoint and preserves custom endpoints", () => {
+    expect(normalizeLibreTranslateUrl("https://libretranslate.com")).toBe(
+      "https://libretranslate.com/translate",
+    );
+    expect(normalizeLibreTranslateUrl("https://libretranslate.com/")).toBe(
+      "https://libretranslate.com/translate",
+    );
+    expect(normalizeLibreTranslateUrl("https://libretranslate.com/translate")).toBe(
+      "https://libretranslate.com/translate",
+    );
+    expect(normalizeLibreTranslateUrl("https://translate.example/")).toBe(
+      "https://translate.example",
+    );
+    expect(normalizeLibreTranslateUrl("not a url")).toBe(
+      "https://libretranslate.com/translate",
+    );
   });
 
   it("updates settings and persists them", async () => {
@@ -113,7 +132,7 @@ describe("settingsRepository", () => {
       exampleSelectionMode: "auto",
       translationEngine: "local",
       translationModelId: "translategemma-4b-q4f16-webgpu",
-      libreTranslateUrl: "https://libretranslate.com",
+      libreTranslateUrl: "https://libretranslate.com/translate",
       onboardingCompleted: true,
     });
   });
@@ -133,7 +152,7 @@ describe("settingsRepository", () => {
       exampleSelectionMode: "auto",
       translationEngine: "local",
       translationModelId: "translategemma-4b-q4f16-webgpu",
-      libreTranslateUrl: "https://libretranslate.com",
+      libreTranslateUrl: "https://libretranslate.com/translate",
     });
   });
 });

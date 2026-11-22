@@ -102,6 +102,21 @@ LibreTranslate, and Manual choices use one catalog, consent, preparation, cancel
 retry, and recovery path. Onboarding uses a compact first-run variant and hides cache
 diagnostics and deletion.
 
+Add Card also shows a **Translation mode** selector for the current card. It starts from
+the persisted Settings choice and applies only to that card: switching modes changes the
+provider for the current attempt without writing Settings, so later cards keep the saved
+default. The selector is disabled while a translation, preparation, download, consent
+prompt, or save is active.
+
+- Changing modes keeps the entered word, fetched candidates, selected examples, and any
+  user-typed translation. An automatically generated translation is cleared because it
+  belongs to the previous provider.
+- Consent, download, retry, cancel, **Use LibreTranslate**, and **Enter manually** change
+  only the card mode. They never rewrite the persisted engine, model, or endpoint.
+- If the configured remote endpoint is missing or unusable, Add Card explains the problem
+  and links to Settings → Translation instead of sending a request; the card stays usable
+  in manual mode.
+
 Local translation uses
 [`onnx-community/translategemma-text-4b-it-ONNX`](https://huggingface.co/onnx-community/translategemma-text-4b-it-ONNX)
 through `@huggingface/transformers`. The catalog has a WebGPU `q4f16` variant and a
@@ -127,7 +142,8 @@ WebGPU model attempts WebGPU first and falls back to WASM in the same status dis
 
 ### Manual translation
 
-Manual mode is an explicit persisted choice, not only a failure fallback.
+Manual mode is an explicit persisted choice, not only a failure fallback. Add Card can
+also select Manual for one card without changing the saved default.
 
 - Add Card opens the Russian translation field empty and editable; saving requires a
   non-empty translation.
@@ -140,7 +156,7 @@ Manual mode is an explicit persisted choice, not only a failure fallback.
 
 LibreTranslate is opt-in. When it is selected, only the submitted English word or phrase
 is sent to the configured endpoint; other notebook data and Tatoeba cache entries are not.
-The default endpoint is `https://libretranslate.com` and can be changed in Settings.
+The default endpoint is `https://libretranslate.com/translate` and can be changed in Settings.
 
 - The optional API key is stored only in `sessionStorage` and the translation manager's
   memory. It is not written to IndexedDB, included in exported JSON, or displayed in clear
@@ -150,6 +166,9 @@ The default endpoint is `https://libretranslate.com` and can be changed in Setti
 - If the remote endpoint is offline, unreachable, CORS-blocked, or rejects the key, the
   app reports the failure and offers retry, LibreTranslate, or manual entry. It never
   silently switches to another provider.
+- Selecting LibreTranslate for one card does not change Settings. A missing or unusable
+  saved endpoint is reported with a link to Settings → Translation before any request is
+  sent, and the card can still be completed manually.
 - Model/dtype catalog entries live in `src/services/translation/models.ts`; the worker and
   provider adapters live in `src/services/translation/`.
 - TranslateGemma is a Gemma model. Its use is subject to the

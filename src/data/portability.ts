@@ -14,7 +14,7 @@ import { isTranslationEngine } from "./settingsRepository";
 import type { GoldlistDatabase } from "./db";
 import { InvalidSnapshotError } from "./errors";
 import { wordKey } from "@/domain/normalization";
-import { readSettings } from "./settingsRepository";
+import { normalizeLibreTranslateUrl, readSettings } from "./settingsRepository";
 
 export const SNAPSHOT_SCHEMA_VERSION = 1;
 export const MIN_SNAPSHOT_SCHEMA_VERSION = 0;
@@ -122,7 +122,7 @@ function parseTranslationUrl(value: unknown): string {
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error("unsupported protocol");
     }
-    return url.toString().replace(/\/$/, "");
+    return normalizeLibreTranslateUrl(url.toString());
   } catch {
     throw new InvalidSnapshotError("settings.libreTranslateUrl must be a valid URL.");
   }

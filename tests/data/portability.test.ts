@@ -149,6 +149,38 @@ describe("snapshot parsing", () => {
     });
   });
 
+  it("normalizes the legacy default endpoint on import", () => {
+    const snapshot = parseSnapshot(
+      withSettings({ libreTranslateUrl: "https://libretranslate.com" }),
+    );
+
+    expect(snapshot.payload.settings.libreTranslateUrl).toBe(
+      "https://libretranslate.com/translate",
+    );
+
+    const custom = parseSnapshot(
+      withSettings({ libreTranslateUrl: "https://translate.example.test" }),
+    );
+    expect(custom.payload.settings.libreTranslateUrl).toBe(
+      "https://translate.example.test",
+    );
+  });
+
+  it("imports a legacy endpoint snapshot without touching card data", async () => {
+    const snapshot = parseSnapshot(
+      withSettings({ libreTranslateUrl: "https://libretranslate.com" }),
+    );
+
+    await importSnapshot(database, snapshot, "replace");
+
+    expect((await database.settings.get("app"))?.libreTranslateUrl).toBe(
+      "https://libretranslate.com/translate",
+    );
+    expect(await database.cards.count()).toBe(1);
+    expect(await database.examples.count()).toBe(1);
+    expect(await database.attempts.count()).toBe(1);
+  });
+
   it("round-trips manual translation through export and import", async () => {
     await database.settings.put({
       ...DEFAULT_SETTINGS,
@@ -213,7 +245,7 @@ describe("snapshot parsing", () => {
       exampleSelectionMode: "auto",
       translationEngine: "local",
       translationModelId: "translategemma-4b-q4f16-webgpu",
-      libreTranslateUrl: "https://libretranslate.com",
+      libreTranslateUrl: "https://libretranslate.com/translate",
     });
 
     const newer = makeRawSnapshot();

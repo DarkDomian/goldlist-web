@@ -6,7 +6,7 @@ export type TranslationEngine = "local" | "libre" | "manual";
 
 export const DEFAULT_TRANSLATION_MODEL_ID = "translategemma-4b-q4f16-webgpu";
 
-export const DEFAULT_LIBRE_TRANSLATE_URL = "https://libretranslate.com";
+export const DEFAULT_LIBRE_TRANSLATE_URL = "https://libretranslate.com/translate";
 
 export type CardStatus = "copper" | "silver" | "gold" | "learned" | "unlearned";
 

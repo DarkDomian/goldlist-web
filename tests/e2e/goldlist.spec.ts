@@ -48,7 +48,7 @@ async function onboard(
 async function addWord(page: Page, word: string) {
   await page.getByRole("button", { name: "Add a word" }).click();
   await page.getByLabel("English word or phrase").fill(word);
-  await page.getByRole("button", { name: "Translate" }).click();
+  await page.getByRole("button", { name: "Translate", exact: true }).click();
   await expect(page.getByLabel("Russian translation")).toHaveValue(`${word} (ru)`);
   await page.getByRole("button", { name: "Save card" }).click();
   await expect(page.getByRole("dialog")).not.toBeVisible();
@@ -111,7 +111,7 @@ test("onboarding, adding a word, duplicate blocking, and theme persistence", asy
 
   await page.getByRole("button", { name: "Add a word" }).click();
   await page.getByLabel("English word or phrase").fill("CURIOUS");
-  await page.getByRole("button", { name: "Translate" }).click();
+  await page.getByRole("button", { name: "Translate", exact: true }).click();
   await expect(page.getByRole("alert")).toHaveText("you already knew that");
   await page.getByRole("button", { name: "Cancel" }).click();
 
@@ -218,7 +218,7 @@ test("manual mode requires a typed translation before saving", async ({ page }) 
   await onboard(page, "manual");
   await page.getByRole("button", { name: "Add a word" }).click();
   await page.getByLabel("English word or phrase").fill("manual");
-  await page.getByRole("button", { name: "Translate" }).click();
+  await page.getByRole("button", { name: "Translate", exact: true }).click();
 
   const translation = page.getByLabel("Russian translation");
   await expect(translation).toHaveValue("");
@@ -229,6 +229,93 @@ test("manual mode requires a typed translation before saving", async ({ page }) 
   await translation.fill("вручную");
   await page.getByRole("button", { name: "Save card" }).click();
   await expect(page.getByRole("heading", { name: "manual" })).toBeVisible();
+});
+
+test("per-card translation mode override keeps the Settings default", async ({
+  page,
+}) => {
+  await onboard(page);
+  await page.getByRole("button", { name: "Add a word" }).click();
+
+  const cardModes = page.getByRole("group", {
+    name: "Translation mode for this card",
+  });
+  await expect(
+    cardModes.getByRole("button", { name: "Local model" }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await cardModes.getByRole("button", { name: "Manual" }).click();
+  await expect(
+    cardModes.getByRole("button", { name: "Manual" }),
+  ).toHaveAttribute("aria-pressed", "true");
+
+  await page.getByLabel("English word or phrase").fill("override");
+  await page.getByRole("button", { name: "Translate", exact: true }).click();
+  const translation = page.getByLabel("Russian translation");
+  await expect(translation).toHaveValue("");
+  await translation.fill("переопределение");
+  await page.getByRole("button", { name: "Save card" }).click();
+  await expect(page.getByRole("heading", { name: "override" })).toBeVisible();
+
+  await page.getByRole("link", { name: "Settings" }).click();
+  const settingsModes = page.getByRole("group", { name: "Translation engine" });
+  await expect(
+    settingsModes.getByRole("button", { name: "Local model" }),
+  ).toHaveAttribute("aria-pressed", "true");
+
+  await page.getByRole("link", { name: "Today" }).click();
+  await page.getByRole("button", { name: "Add a word" }).click();
+  const nextCardModes = page.getByRole("group", {
+    name: "Translation mode for this card",
+  });
+  await expect(
+    nextCardModes.getByRole("button", { name: "Local model" }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await expect(
+    nextCardModes.getByRole("button", { name: "Manual" }),
+  ).toHaveAttribute("aria-pressed", "false");
+});
+
+test("per-card manual recovery from consent makes no endpoint request", async ({
+  page,
+}) => {
+  const translationRequests: string[] = [];
+  page.on("request", (request) => {
+    if (/libretranslate/i.test(request.url())) {
+      translationRequests.push(request.url());
+    }
+  });
+
+  await onboard(page);
+  await page.getByRole("link", { name: "Settings" }).click();
+  await page.evaluate(() => {
+    window.__goldlistE2eUncached = true;
+  });
+  await page.getByRole("button", { name: "Delete downloaded model" }).click();
+  await expect(
+    page.getByRole("button", { name: "Delete downloaded model" }),
+  ).toBeDisabled();
+
+  await page.getByRole("link", { name: "Today" }).click();
+  await page.getByRole("button", { name: "Add a word" }).click();
+  await page.getByLabel("English word or phrase").fill("recover");
+  await page.getByRole("button", { name: "Translate", exact: true }).click();
+  await expect(
+    page.getByRole("alertdialog", { name: "Download translation model?" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Enter manually" }).click();
+
+  const cardModes = page.getByRole("group", {
+    name: "Translation mode for this card",
+  });
+  await expect(
+    cardModes.getByRole("button", { name: "Manual" }),
+  ).toHaveAttribute("aria-pressed", "true");
+  const translation = page.getByLabel("Russian translation");
+  await expect(translation).toHaveValue("");
+  await translation.fill("восстановление");
+  await page.getByRole("button", { name: "Save card" }).click();
+  await expect(page.getByRole("heading", { name: "recover" })).toBeVisible();
+  expect(translationRequests).toEqual([]);
 });
 
 test("distillation pass and fail, archive, re-learn, and delete", async ({ page }) => {

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { DEFAULT_LIBRE_TRANSLATE_URL } from "@/domain/types";
 import {
   LibreTranslateError,
   LibreTranslateService,
@@ -58,6 +59,39 @@ describe("LibreTranslateService", () => {
     });
     await service.translate("hello");
     expect(fetchImpl.mock.calls[0]![0]).toBe("https://translate.example/translate");
+  });
+
+  it("sends the documented default endpoint path exactly once", async () => {
+    const fetchImpl = vi.fn(
+      async (_input: RequestInfo | URL, _init?: RequestInit) =>
+        response({ translatedText: "ok" }),
+    );
+    const service = new LibreTranslateService({
+      url: DEFAULT_LIBRE_TRANSLATE_URL,
+      fetchImpl,
+    });
+    await service.translate("hello");
+    expect(DEFAULT_LIBRE_TRANSLATE_URL).toBe(
+      "https://libretranslate.com/translate",
+    );
+    expect(fetchImpl.mock.calls[0]![0]).toBe(
+      "https://libretranslate.com/translate",
+    );
+  });
+
+  it("does not duplicate the default endpoint when stored with a trailing slash", async () => {
+    const fetchImpl = vi.fn(
+      async (_input: RequestInfo | URL, _init?: RequestInit) =>
+        response({ translatedText: "ok" }),
+    );
+    const service = new LibreTranslateService({
+      url: `${DEFAULT_LIBRE_TRANSLATE_URL}/`,
+      fetchImpl,
+    });
+    await service.translate("hello");
+    expect(fetchImpl.mock.calls[0]![0]).toBe(
+      "https://libretranslate.com/translate",
+    );
   });
 
   it("reports offline without making a request", async () => {

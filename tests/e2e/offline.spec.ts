@@ -3,7 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 async function addWord(page: Page, word: string) {
   await page.getByRole("button", { name: "Add a word" }).click();
   await page.getByLabel("English word or phrase").fill(word);
-  await page.getByRole("button", { name: "Translate" }).click();
+  await page.getByRole("button", { name: "Translate", exact: true }).click();
   await expect(page.getByLabel("Russian translation")).toHaveValue(`${word} (ru)`);
   await page.getByRole("button", { name: "Save card" }).click();
   await expect(page.getByRole("dialog")).not.toBeVisible();
@@ -136,7 +136,7 @@ test("LibreTranslate failure offline falls back to manual translation", async ({
 
   await page.getByRole("button", { name: "Add a word" }).click();
   await page.getByLabel("English word or phrase").fill("remote");
-  await page.getByRole("button", { name: "Translate" }).click();
+  await page.getByRole("button", { name: "Translate", exact: true }).click();
 
   await expect(
     page.getByText(/Automatic translation failed.*Type the Russian translation/),
@@ -167,7 +167,7 @@ test("manual translation stays usable offline without a request", async ({
 
   await page.getByRole("button", { name: "Add a word" }).click();
   await page.getByLabel("English word or phrase").fill("offline-manual");
-  await page.getByRole("button", { name: "Translate" }).click();
+  await page.getByRole("button", { name: "Translate", exact: true }).click();
 
   const translation = page.getByLabel("Russian translation");
   await expect(translation).toHaveValue("");

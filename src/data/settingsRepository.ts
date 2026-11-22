@@ -29,6 +29,16 @@ export function isTranslationEngine(value: unknown): value is TranslationEngine 
   );
 }
 
+function isLegacyDefaultLibreTranslateUrl(url: URL): boolean {
+  return (
+    url.protocol === "https:" &&
+    url.hostname === "libretranslate.com" &&
+    (url.pathname === "" || url.pathname === "/") &&
+    !url.search &&
+    !url.hash
+  );
+}
+
 export function normalizeLibreTranslateUrl(value: unknown): string {
   if (typeof value !== "string" || !value.trim()) {
     return DEFAULT_SETTINGS.libreTranslateUrl;
@@ -36,6 +46,9 @@ export function normalizeLibreTranslateUrl(value: unknown): string {
   try {
     const url = new URL(value.trim());
     if (url.protocol !== "https:" && url.protocol !== "http:") {
+      return DEFAULT_SETTINGS.libreTranslateUrl;
+    }
+    if (isLegacyDefaultLibreTranslateUrl(url)) {
       return DEFAULT_SETTINGS.libreTranslateUrl;
     }
     return url.toString().replace(/\/$/, "");

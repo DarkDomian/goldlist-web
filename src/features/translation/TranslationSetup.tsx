@@ -216,7 +216,7 @@ export function TranslationSetup({
                 <input
                   value={libreUrlDraft ?? libreUrl}
                   onChange={(event) => setLibreUrlDraft(event.target.value)}
-                  placeholder="https://libretranslate.com"
+                  placeholder="https://libretranslate.com/translate"
                   disabled={busy}
                 />
               </label>

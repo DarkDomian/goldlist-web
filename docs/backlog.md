@@ -27,14 +27,6 @@ Post-MVP ideas captured during the MVP review. This is an inbox, not a specifica
   - **Card model:** define how definitions, accepted meanings, learner explanations, and grading feedback are stored and displayed without revealing the expected meaning before recall.
   - **Scope:** this is a separate high-complexity change; keep it independent from ordinary language-pair support and budget explicit evaluation/quality work.
 
-### Translation mode selection
-
-- [ ] `feature` Add per-card translation mode selection on top of the shared default modes.
-  - **Per-card override:** Add Card also offers Local / API / Manual for the current card. The card choice applies only to that card and does not change the Settings default.
-  - **API switch only:** the card selector never configures an API. If API mode is selected without a valid configured contract, show a clear message with a link to Settings → Translation API and keep the card usable in manual mode.
-  - **Mode changes:** switching modes preserves the entered word and examples, invalidates stale translation results, and never silently falls back to a different provider.
-  - **Tests:** cover per-card overrides not changing the default, missing API configuration redirecting to Settings, and safe mode switching.
-
 ### Translation model download resilience
 
 - [ ] `feature` Remove app-imposed model preparation timeouts and make interrupted downloads resumable.
@@ -75,6 +67,7 @@ Post-MVP ideas captured during the MVP review. This is an inbox, not a specifica
 
 ## Resolved
 
+- [*] `feature` Per-card translation mode selection in Add Card for Local model, LibreTranslate, and Manual, seeded from Settings and scoped to one card. Mode changes preserve the word and examples, clear provider-generated translations while keeping typed text, disable during active work, route consent and recovery through the card mode without writing Settings, and keep the card usable manually when the remote endpoint is unusable. The default LibreTranslate endpoint now includes `/translate`, and legacy bare official URLs are normalized on read and import.
 - [*] `feature` One shared translation setup for onboarding and Settings, with local model, LibreTranslate, and persisted manual modes; shared consent, preparation, cancellation, retry, and recovery; and manual Add Card entry without a model or endpoint request.
 - [*] `feature` Translation-engine selection across onboarding and Settings: local model catalog, capability detection, consent/download/cancel/retry, WebGPU-to-WASM fallback, cache management, LibreTranslate endpoint/session key, manual recovery, documentation, and automated coverage.
 - [*] `feature` Installed-PWA updates: version metadata, launch/6-hour/online/manual checks, user-controlled prompt, interaction lock, safe activation, Settings status, and regression coverage.
