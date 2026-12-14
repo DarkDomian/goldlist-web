@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useRef, useState, useSyncExternalStore } from "react";
 import { useSettings } from "@/app/SettingsContext";
 import {
   buildSnapshot,
@@ -12,6 +12,9 @@ import {
 import type { ExampleSelectionMode, Theme } from "@/domain/types";
 import { useServices } from "@/services/ServicesContext";
 import { downloadSnapshotFile } from "@/services/download";
+import { TranslationSetup } from "@/features/translation/TranslationSetup";
+import { useTranslationSetup } from "@/features/translation/useTranslationSetup";
+import { updateService, type UpdateService } from "@/services/updates";
 
 const THEME_LABELS: Record<Theme, string> = {
   light: "Light",
@@ -23,7 +26,11 @@ function countSummary(counts: SnapshotCounts): string {
   return `${counts.settings} settings, ${counts.cards} cards, ${counts.examples} examples, ${counts.attempts} attempts`;
 }
 
-export default function SettingsPage() {
+export default function SettingsPage({
+  updates = updateService,
+}: {
+  updates?: UpdateService;
+} = {}) {
   const { settings, setTheme, updateSettings } = useSettings();
   const { database } = useServices();
   const importInputRef = useRef<HTMLInputElement>(null);
@@ -38,6 +45,14 @@ export default function SettingsPage() {
     filename: string;
   } | null>(null);
   const [confirmReplace, setConfirmReplace] = useState(false);
+  const translationSetup = useTranslationSetup({
+    variant: "settings",
+    persistence: {
+      mode: "immediate",
+      save: (patch) => updateSettings(patch),
+    },
+  });
+  const updateState = useSyncExternalStore(updates.subscribe, updates.getState);
 
   const chooseTheme = async (theme: Theme) => {
     setSaving(true);
@@ -133,6 +148,17 @@ export default function SettingsPage() {
     }
   };
 
+  const updateStatus =
+    updateState.status === "checking"
+      ? "Checking for updates…"
+      : updateState.status === "available"
+        ? `Version ${updateState.availableVersion} is ready to install.`
+        : updateState.status === "up-to-date"
+          ? "You are running the latest version."
+          : updateState.status === "error" && updateState.manual
+            ? `Could not check for updates. ${updateState.error ?? ""}`.trim()
+            : null;
+
   return (
     <div className="page">
       <header className="page-header">
@@ -191,6 +217,11 @@ export default function SettingsPage() {
           Automatic adds the first relevant examples. Manual lets you choose up to three
           from Tatoeba.
         </p>
+      </section>
+
+      <section className="settings-section" aria-labelledby="translation-heading">
+        <h2 id="translation-heading">Translation</h2>
+        <TranslationSetup setup={translationSetup} variant="settings" />
       </section>
 
       <section className="settings-section" aria-labelledby="data-heading">
@@ -347,7 +378,49 @@ export default function SettingsPage() {
             <dt>App version</dt>
             <dd>{__APP_VERSION__}</dd>
           </div>
+          {updateState.status === "available" ? (
+            <div>
+              <dt>Available version</dt>
+              <dd>{updateState.availableVersion}</dd>
+            </div>
+          ) : null}
         </dl>
+        {updateStatus ? (
+          <p
+            className={
+              updateState.status === "error" ? "form-error" : "hint"
+            }
+            role={updateState.status === "error" ? "alert" : "status"}
+          >
+            {updateStatus}
+          </p>
+        ) : null}
+        {updateState.status === "available" && updateState.error ? (
+          <p className="form-error" role="alert">
+            {updateState.error}
+          </p>
+        ) : null}
+        <div className="button-row">
+          <button
+            type="button"
+            className="button button--ghost button--small"
+            onClick={() => void updates.checkForUpdate({ manual: true })}
+            disabled={updateState.status === "checking"}
+          >
+            Check for updates
+          </button>
+          {updateState.status === "available" ? (
+            <button
+              type="button"
+              className="button button--small button--primary"
+              onClick={() => {
+                updates.applyUpdate();
+              }}
+            >
+              Update now
+            </button>
+          ) : null}
+        </div>
         <p className="hint">Your words stay in this browser. No account, no server.</p>
       </section>
     </div>

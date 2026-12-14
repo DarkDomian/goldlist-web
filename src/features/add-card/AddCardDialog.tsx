@@ -1,12 +1,22 @@
-import { useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Link } from "react-router-dom";
+import { beginInteraction } from "@/app/interactionLock";
 import { createCard, findCardByWord } from "@/data/cardRepository";
 import { DuplicateWordError } from "@/data/errors";
-import type { ExampleDraft, ExampleSelectionMode } from "@/domain/types";
+import type {
+  ExampleDraft,
+  ExampleSelectionMode,
+  TranslationEngine,
+} from "@/domain/types";
+import { useSettings } from "@/app/SettingsContext";
 import { useServices } from "@/services/ServicesContext";
 import { selectExamples } from "@/services/tatoeba";
+import { TranslationConsentRequiredError } from "@/services/translation/manager";
+import { modelDownloadLabel } from "@/services/translation/models";
+import type { TranslationPreparationInfo } from "@/services/translation/types";
 import { TranslationStatusBar } from "@/ui/TranslationStatusBar";
 
-type Phase = "idle" | "translating" | "ready" | "manual" | "saving";
+type Phase = "idle" | "consent" | "translating" | "ready" | "manual" | "saving";
 
 function sameExampleText(a: string, b: string): boolean {
   return a.trim().toLocaleLowerCase("en") === b.trim().toLocaleLowerCase("en");
@@ -14,6 +24,15 @@ function sameExampleText(a: string, b: string): boolean {
 
 function sameExample(a: ExampleDraft, b: ExampleDraft): boolean {
   return a.source === b.source && sameExampleText(a.text, b.text);
+}
+
+function isUsableRemoteEndpoint(value: string): boolean {
+  try {
+    const url = new URL(value.trim());
+    return url.protocol === "https:" || url.protocol === "http:";
+  } catch {
+    return false;
+  }
 }
 
 export function AddCardDialog({
@@ -25,9 +44,15 @@ export function AddCardDialog({
   onClose: () => void;
   exampleSelectionMode?: ExampleSelectionMode;
 }) {
+  const { settings } = useSettings();
   const { database, translation, examples: fetchExampleCandidates } = useServices();
+  const [cardEngine, setCardEngine] = useState<TranslationEngine>(
+    settings.translationEngine,
+  );
   const [word, setWord] = useState("");
   const [translationText, setTranslationText] = useState("");
+  const [translationGenerated, setTranslationGenerated] = useState(false);
+  const [remoteEndpointIssue, setRemoteEndpointIssue] = useState(false);
   const [examples, setExamples] = useState<ExampleDraft[]>([]);
   const [candidates, setCandidates] = useState<ExampleDraft[]>([]);
   const [customExample, setCustomExample] = useState("");
@@ -38,44 +63,125 @@ export function AddCardDialog({
     translation.getStatus,
   );
   const [duplicate, setDuplicate] = useState(false);
+  const [consentInfo, setConsentInfo] =
+    useState<TranslationPreparationInfo | null>(null);
+  const [preparingDownload, setPreparingDownload] = useState(false);
+  const cancelledDownload = useRef(false);
+  const lastSubmittedWord = useRef("");
+  const openRef = useRef(open);
+
+  useEffect(() => {
+    openRef.current = open;
+    return () => {
+      openRef.current = false;
+    };
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) {
+      return;
+    }
+    return beginInteraction();
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) {
+      return;
+    }
+    translation.configure?.({
+      engine: cardEngine,
+      modelId: settings.translationModelId,
+      libreUrl: settings.libreTranslateUrl,
+    });
+    return () => {
+      translation.cancelPreparation?.();
+      translation.configure?.({
+        engine: settings.translationEngine,
+        modelId: settings.translationModelId,
+        libreUrl: settings.libreTranslateUrl,
+      });
+    };
+  }, [
+    cardEngine,
+    open,
+    settings.libreTranslateUrl,
+    settings.translationEngine,
+    settings.translationModelId,
+    translation,
+  ]);
 
   if (!open) {
     return null;
   }
 
-  const findTranslation = async () => {
-    const trimmed = word.trim();
-    if (!trimmed) {
-      setMessage("Enter an English word or phrase.");
+  const configureCardTranslation = (engine: TranslationEngine) => {
+    translation.configure?.({
+      engine,
+      modelId: settings.translationModelId,
+      libreUrl: settings.libreTranslateUrl,
+    });
+  };
+
+  const selectCardEngine = (next: TranslationEngine) => {
+    if (next === cardEngine) {
       return;
     }
-
+    translation.cancelPreparation?.();
+    cancelledDownload.current = false;
+    setCardEngine(next);
+    configureCardTranslation(next);
+    setConsentInfo(null);
+    setPreparingDownload(false);
     setMessage(null);
+    setRemoteEndpointIssue(false);
     setDuplicate(false);
-    setPhase("translating");
-    setCandidates([]);
-    setExamples([]);
 
-    const existing = await findCardByWord(database, trimmed).catch(() => undefined);
-    if (existing) {
-      setDuplicate(true);
+    if (translationGenerated || !translationText.trim()) {
+      if (translationGenerated) {
+        setTranslationText("");
+        setTranslationGenerated(false);
+      }
       setPhase("idle");
       return;
     }
+
+    setPhase("ready");
+  };
+
+  const translateWord = async (
+    trimmed: string,
+    engine: TranslationEngine = cardEngine,
+  ) => {
+    if (engine === "manual") {
+      await startManualEntry(trimmed);
+      return;
+    }
+
+    configureCardTranslation(engine);
+    setPhase("translating");
 
     const examplesPromise = fetchExampleCandidates(trimmed).catch(
       () => [] as ExampleDraft[],
     );
     let translated: string | null = null;
-    let translationError = false;
+    let translationError: string | null = null;
 
     try {
       translated = await translation.translate(trimmed);
-    } catch {
-      translationError = true;
+    } catch (error) {
+      if (error instanceof TranslationConsentRequiredError) {
+        setConsentInfo(error.info);
+        setPhase("consent");
+        return;
+      }
+      translationError =
+        error instanceof Error ? error.message : "The translation engine failed.";
     }
 
     const fetchedCandidates = await examplesPromise;
+    if (!openRef.current) {
+      return;
+    }
     setCandidates(fetchedCandidates);
 
     if (exampleSelectionMode === "auto") {
@@ -85,16 +191,189 @@ export function AddCardDialog({
           trimmed,
         ),
       );
-      setExamples(fetchedCandidates.filter((candidate) => selected.has(candidate.text)));
+      setExamples((current) =>
+        current.length > 0
+          ? current
+          : fetchedCandidates.filter((candidate) => selected.has(candidate.text)),
+      );
     }
 
     if (translationError || !translated) {
-      setMessage("Automatic translation failed. Type the Russian translation to continue.");
+      setTranslationGenerated(false);
+      setMessage(
+        `Automatic translation failed${translationError ? `: ${translationError}` : ""}. Type the Russian translation to continue.`,
+      );
       setPhase("manual");
       return;
     }
 
     setTranslationText(translated);
+    setTranslationGenerated(true);
+    setPhase("ready");
+  };
+
+  const startManualEntry = async (
+    trimmed: string,
+    notice = "Manual translation is on. Type the Russian translation before saving this card.",
+  ) => {
+    setPhase("translating");
+
+    const fetchedCandidates = await fetchExampleCandidates(trimmed).catch(
+      () => [] as ExampleDraft[],
+    );
+    if (!openRef.current) {
+      return;
+    }
+    setCandidates(fetchedCandidates);
+
+    if (exampleSelectionMode === "auto") {
+      const selected = new Set(
+        selectExamples(
+          fetchedCandidates.map((candidate) => candidate.text),
+          trimmed,
+        ),
+      );
+      setExamples((current) =>
+        current.length > 0
+          ? current
+          : fetchedCandidates.filter((candidate) => selected.has(candidate.text)),
+      );
+    }
+
+    setTranslationText("");
+    setTranslationGenerated(false);
+    setMessage(notice);
+    setPhase("ready");
+  };
+
+  const findTranslation = async () => {
+    const trimmed = word.trim();
+    if (!trimmed) {
+      setMessage("Enter an English word or phrase.");
+      return;
+    }
+
+    setMessage(null);
+    setRemoteEndpointIssue(false);
+    setDuplicate(false);
+    const sameWord = lastSubmittedWord.current === trimmed;
+    lastSubmittedWord.current = trimmed;
+    if (!sameWord) {
+      setCandidates([]);
+      setExamples([]);
+    }
+
+    const existing = await findCardByWord(database, trimmed).catch(() => undefined);
+    if (existing) {
+      setDuplicate(true);
+      setPhase("idle");
+      return;
+    }
+
+    configureCardTranslation(cardEngine);
+
+    if (cardEngine === "manual") {
+      await startManualEntry(trimmed);
+      return;
+    }
+
+    if (cardEngine === "libre" && !isUsableRemoteEndpoint(settings.libreTranslateUrl)) {
+      setCardEngine("manual");
+      configureCardTranslation("manual");
+      setRemoteEndpointIssue(true);
+      await startManualEntry(
+        trimmed,
+        "LibreTranslate needs a valid endpoint. Open Settings → Translation, or enter the translation manually for now.",
+      );
+      return;
+    }
+
+    if (cardEngine === "local" && translation.getPreparationInfo) {
+      try {
+        const info = await translation.getPreparationInfo();
+        if (info.needsDownload) {
+          setConsentInfo(info);
+          setPhase("consent");
+          return;
+        }
+      } catch {
+        // Translation will report a more specific failure below.
+      }
+    }
+
+    await translateWord(trimmed, cardEngine);
+  };
+
+  const downloadAndTranslate = async () => {
+    if (!consentInfo) {
+      return;
+    }
+    cancelledDownload.current = false;
+    setPreparingDownload(true);
+    setMessage(null);
+    setPhase("idle");
+    configureCardTranslation("local");
+    try {
+      await translation.prepare?.({
+        modelId: consentInfo.model.id,
+        consent: true,
+      });
+      if (cancelledDownload.current || !openRef.current) {
+        return;
+      }
+      setConsentInfo(null);
+      await translateWord(word.trim(), "local");
+    } catch (error) {
+      if (cancelledDownload.current) {
+        return;
+      }
+      setConsentInfo(null);
+      setPhase("manual");
+      setMessage(
+        `The model download failed${error instanceof Error ? `: ${error.message}` : ""}. Type the Russian translation to continue.`,
+      );
+    } finally {
+      setPreparingDownload(false);
+    }
+  };
+
+  const cancelDownload = () => {
+    cancelledDownload.current = true;
+    translation.cancelPreparation?.();
+    setPreparingDownload(false);
+    setConsentInfo(null);
+    setPhase("manual");
+    setMessage(
+      "Download cancelled. Your word is still here; enter the translation manually or try again.",
+    );
+  };
+
+  const switchCardToLibre = async () => {
+    setConsentInfo(null);
+    setMessage(null);
+    setRemoteEndpointIssue(false);
+    if (!isUsableRemoteEndpoint(settings.libreTranslateUrl)) {
+      setCardEngine("manual");
+      configureCardTranslation("manual");
+      setRemoteEndpointIssue(true);
+      await startManualEntry(
+        word.trim(),
+        "LibreTranslate needs a valid endpoint. Open Settings → Translation, or enter the translation manually for now.",
+      );
+      return;
+    }
+    setCardEngine("libre");
+    configureCardTranslation("libre");
+    await translateWord(word.trim(), "libre");
+  };
+
+  const enterManualForCard = () => {
+    setConsentInfo(null);
+    setPreparingDownload(false);
+    setRemoteEndpointIssue(false);
+    setCardEngine("manual");
+    configureCardTranslation("manual");
+    setMessage("Enter the Russian translation below.");
     setPhase("ready");
   };
 
@@ -145,7 +424,11 @@ export function AddCardDialog({
   const save = async () => {
     const trimmed = word.trim();
     if (!trimmed || !translationText.trim()) {
-      setMessage("A word and a translation are both required.");
+      setMessage(
+        trimmed && cardEngine === "manual"
+          ? "Enter the Russian translation before saving this card."
+          : "A word and a translation are both required.",
+      );
       return;
     }
 
@@ -205,8 +488,127 @@ export function AddCardDialog({
             />
           </label>
 
+          <div
+            className="add-card__translation-mode"
+            role="group"
+            aria-label="Translation mode for this card"
+          >
+            <p className="eyebrow">Translation mode</p>
+            <div className="theme-toggle theme-toggle--three">
+              {(
+                [
+                  ["local", "Local model"],
+                  ["libre", "LibreTranslate"],
+                  ["manual", "Manual"],
+                ] as const
+              ).map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  className={`theme-toggle__option${
+                    cardEngine === value ? " theme-toggle__option--active" : ""
+                  }`}
+                  aria-pressed={cardEngine === value}
+                  disabled={
+                    phase === "translating" ||
+                    phase === "saving" ||
+                    phase === "consent" ||
+                    preparingDownload
+                  }
+                  onClick={() => selectCardEngine(value)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <p className="hint">
+              This choice applies only to this card. Settings keeps the saved default.
+            </p>
+          </div>
+
+          {phase === "consent" && consentInfo ? (
+            <div
+              className="import-confirm"
+              role="alertdialog"
+              aria-label="Download translation model?"
+            >
+              <p>
+                To translate automatically, download {consentInfo.model.label} (
+                {modelDownloadLabel(consentInfo.model)}). Or use LibreTranslate for this word.
+              </p>
+              <div className="button-row">
+                <button
+                  type="button"
+                  className="button button--primary button--small"
+                  onClick={() => void downloadAndTranslate()}
+                >
+                  Download model
+                </button>
+                <button
+                  type="button"
+                  className="button button--ghost button--small"
+                  onClick={() => void switchCardToLibre()}
+                >
+                  Use LibreTranslate
+                </button>
+                <button
+                  type="button"
+                  className="button button--ghost button--small"
+                  onClick={enterManualForCard}
+                >
+                  Enter manually
+                </button>
+                <button
+                  type="button"
+                  className="button button--ghost button--small"
+                  onClick={() => {
+                    setConsentInfo(null);
+                    setPhase("idle");
+                    setMessage("Download cancelled. Your word is still here.");
+                  }}
+                >
+                  Not now
+                </button>
+              </div>
+            </div>
+          ) : null}
+
+          {preparingDownload ? (
+            <>
+              <TranslationStatusBar status={status} />
+              <div className="button-row">
+                <button
+                  type="button"
+                  className="button button--ghost button--small"
+                  onClick={cancelDownload}
+                >
+                  Cancel download
+                </button>
+              </div>
+            </>
+          ) : null}
+
           {phase === "translating" && status.phase !== "ready" ? (
             <TranslationStatusBar status={status} />
+          ) : null}
+
+          {phase === "manual" ? (
+            <div className="button-row">
+              <button
+                type="button"
+                className="button button--ghost button--small"
+                onClick={() => void findTranslation()}
+              >
+                Try again
+              </button>
+              <button
+                type="button"
+                className="button button--ghost button--small"
+                onClick={() => void switchCardToLibre()}
+              >
+                Use LibreTranslate
+              </button>
+            </div>
           ) : null}
 
           {editing ? (
@@ -214,7 +616,10 @@ export function AddCardDialog({
               <span>Russian translation</span>
               <input
                 value={translationText}
-                onChange={(event) => setTranslationText(event.target.value)}
+                onChange={(event) => {
+                  setTranslationText(event.target.value);
+                  setTranslationGenerated(false);
+                }}
                 placeholder="введите перевод"
                 disabled={phase === "saving"}
               />
@@ -309,6 +714,14 @@ export function AddCardDialog({
           {message ? (
             <p className="form-message" role="alert">
               {message}
+              {remoteEndpointIssue ? (
+                <>
+                  {" "}
+                  <Link to="/settings#translation-heading">
+                    Open Settings → Translation
+                  </Link>
+                </>
+              ) : null}
             </p>
           ) : null}
 

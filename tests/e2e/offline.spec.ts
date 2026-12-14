@@ -3,7 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 async function addWord(page: Page, word: string) {
   await page.getByRole("button", { name: "Add a word" }).click();
   await page.getByLabel("English word or phrase").fill(word);
-  await page.getByRole("button", { name: "Translate" }).click();
+  await page.getByRole("button", { name: "Translate", exact: true }).click();
   await expect(page.getByLabel("Russian translation")).toHaveValue(`${word} (ru)`);
   await page.getByRole("button", { name: "Save card" }).click();
   await expect(page.getByRole("dialog")).not.toBeVisible();
@@ -40,12 +40,36 @@ async function makeDue(page: Page, word: string) {
   }, word);
 }
 
-test("adds, distills, and browses the archive offline", async ({ page, context }) => {
+async function onboard(page: Page, engine: "local" | "libre" | "manual") {
+  await page.route("https://api.tatoeba.org/**", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ data: [] }),
+    }),
+  );
   await page.goto("/");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Choose how GoldList translates." }),
+  ).toBeVisible();
+  if (engine === "libre") {
+    await page.getByRole("button", { name: "LibreTranslate" }).click();
+  } else if (engine === "manual") {
+    await page.getByRole("button", { name: "Manual" }).click();
+    await expect(
+      page.getByText(/You enter each translation yourself/),
+    ).toBeVisible();
+  } else {
+    await page.getByRole("button", { name: "Download and prepare" }).click();
+    await expect(page.getByText(/is ready\. The first card/)).toBeVisible();
+  }
   await page.getByRole("button", { name: "Continue" }).click();
   await page.getByRole("button", { name: "Start learning" }).click();
   await expect(page.getByRole("heading", { name: "Words from today" })).toBeVisible();
+}
 
+async function waitForAppShell(page: Page) {
   await page.evaluate(async () => {
     if (!("serviceWorker" in navigator)) {
       return;
@@ -59,6 +83,12 @@ test("adds, distills, and browses the archive offline", async ({ page, context }
       });
     }
   });
+}
+
+test("adds, distills, and browses the archive offline", async ({ page, context }) => {
+  await onboard(page, "local");
+
+  await waitForAppShell(page);
 
   await context.setOffline(true);
   await page.reload();
@@ -82,4 +112,69 @@ test("adds, distills, and browses the archive offline", async ({ page, context }
   ).toBeVisible();
   await expect(page.getByRole("link", { name: "Open card offline" })).toBeVisible();
   await expect(page.getByText("offline (ru)")).not.toBeVisible();
+});
+
+test("cached local translation keeps working offline", async ({ page, context }) => {
+  await onboard(page, "local");
+  await waitForAppShell(page);
+  await context.setOffline(true);
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Words from today" })).toBeVisible();
+
+  await addWord(page, "cached");
+});
+
+test("LibreTranslate failure offline falls back to manual translation", async ({
+  page,
+  context,
+}) => {
+  await onboard(page, "libre");
+  await waitForAppShell(page);
+  await context.setOffline(true);
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Words from today" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Add a word" }).click();
+  await page.getByLabel("English word or phrase").fill("remote");
+  await page.getByRole("button", { name: "Translate", exact: true }).click();
+
+  await expect(
+    page.getByText(/Automatic translation failed.*Type the Russian translation/),
+  ).toBeVisible();
+  const manual = page.getByLabel("Russian translation");
+  await expect(manual).toBeVisible();
+  await manual.fill("удалённый");
+  await page.getByRole("button", { name: "Save card" }).click();
+  await expect(page.getByRole("heading", { name: "remote" })).toBeVisible();
+});
+
+test("manual translation stays usable offline without a request", async ({
+  page,
+  context,
+}) => {
+  const translationRequests: string[] = [];
+  page.on("request", (request) => {
+    if (/libretranslate/i.test(request.url())) {
+      translationRequests.push(request.url());
+    }
+  });
+
+  await onboard(page, "manual");
+  await waitForAppShell(page);
+  await context.setOffline(true);
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Words from today" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Add a word" }).click();
+  await page.getByLabel("English word or phrase").fill("offline-manual");
+  await page.getByRole("button", { name: "Translate", exact: true }).click();
+
+  const translation = page.getByLabel("Russian translation");
+  await expect(translation).toHaveValue("");
+  await translation.fill("вручную");
+  await page.getByRole("button", { name: "Save card" }).click();
+  await expect(
+    page.getByRole("heading", { name: "offline-manual" }),
+  ).toBeVisible();
+  expect(translationRequests).toEqual([]);
 });

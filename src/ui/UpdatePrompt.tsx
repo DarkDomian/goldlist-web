@@ -1,69 +1,53 @@
-import { useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
+import { useInteractionCount } from "@/app/interactionLock";
+import { updateService, type UpdateService } from "@/services/updates";
 
-export function UpdatePrompt() {
-  const [waitingWorker, setWaitingWorker] = useState<ServiceWorker | null>(null);
+export function UpdatePrompt({
+  service = updateService,
+}: {
+  service?: UpdateService;
+}) {
+  const state = useSyncExternalStore(service.subscribe, service.getState);
+  const interactions = useInteractionCount();
 
-  useEffect(() => {
-    if (!import.meta.env.PROD || typeof navigator === "undefined" || !navigator.serviceWorker) {
-      return;
-    }
-
-    let active = true;
-    let refreshing = false;
-    const onControllerChange = () => {
-      if (refreshing) {
-        return;
-      }
-      refreshing = true;
-      window.location.reload();
-    };
-
-    navigator.serviceWorker.addEventListener("controllerchange", onControllerChange);
-
-    void navigator.serviceWorker.getRegistration().then((registration) => {
-      if (!active || !registration) {
-        return;
-      }
-
-      const inspect = () => {
-        if (registration.waiting && navigator.serviceWorker.controller) {
-          setWaitingWorker(registration.waiting);
-        }
-      };
-
-      inspect();
-      registration.addEventListener("updatefound", () => {
-        const installing = registration.installing;
-        installing?.addEventListener("statechange", () => {
-          if (installing.state === "installed" && navigator.serviceWorker.controller) {
-            setWaitingWorker(installing);
-          }
-        });
-      });
-    });
-
-    return () => {
-      active = false;
-      navigator.serviceWorker.removeEventListener("controllerchange", onControllerChange);
-    };
-  }, []);
-
-  if (!waitingWorker) {
+  if (
+    state.status !== "available" ||
+    state.dismissed ||
+    interactions > 0
+  ) {
     return null;
   }
 
   return (
     <div className="update-banner" role="status">
-      <span>A new version is ready.</span>
-      <button
-        type="button"
-        className="button button--small button--primary"
-        onClick={() => {
-          waitingWorker.postMessage({ type: "SKIP_WAITING" });
-        }}
-      >
-        Reload
-      </button>
+      <span>
+        Version {state.availableVersion} is ready. You are on {state.currentVersion}.
+      </span>
+      {state.error ? (
+        <span className="update-banner__error" role="alert">
+          {state.error}
+        </span>
+      ) : null}
+      <div className="update-banner__actions">
+        <button
+          type="button"
+          className="button button--small button--primary"
+          onClick={() => {
+            service.applyUpdate();
+          }}
+        >
+          Update now
+        </button>
+        <button
+          type="button"
+          className="button button--small button--ghost"
+          onClick={() => {
+            service.dismiss();
+          }}
+        >
+          Later
+        </button>
+      </div>
     </div>
   );
 }

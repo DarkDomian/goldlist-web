@@ -7,12 +7,14 @@ import type {
   ExampleSelectionMode,
   Settings,
   Theme,
+  TranslationEngine,
 } from "@/domain/types";
 import { DEFAULT_SETTINGS } from "@/domain/types";
+import { isTranslationEngine } from "./settingsRepository";
 import type { GoldlistDatabase } from "./db";
 import { InvalidSnapshotError } from "./errors";
 import { wordKey } from "@/domain/normalization";
-import { readSettings } from "./settingsRepository";
+import { normalizeLibreTranslateUrl, readSettings } from "./settingsRepository";
 
 export const SNAPSHOT_SCHEMA_VERSION = 1;
 export const MIN_SNAPSHOT_SCHEMA_VERSION = 0;
@@ -108,6 +110,24 @@ function requireArray(value: unknown, label: string): unknown[] {
   return value;
 }
 
+function parseTranslationUrl(value: unknown): string {
+  if (value === undefined) {
+    return DEFAULT_SETTINGS.libreTranslateUrl;
+  }
+  if (typeof value !== "string" || !value.trim()) {
+    throw new InvalidSnapshotError("settings.libreTranslateUrl must be a URL.");
+  }
+  try {
+    const url = new URL(value.trim());
+    if (url.protocol !== "https:" && url.protocol !== "http:") {
+      throw new Error("unsupported protocol");
+    }
+    return normalizeLibreTranslateUrl(url.toString());
+  } catch {
+    throw new InvalidSnapshotError("settings.libreTranslateUrl must be a valid URL.");
+  }
+}
+
 function parseSettings(value: unknown): Settings {
   const raw = requireRecord(value, "settings");
   if (raw.theme !== undefined && !THEMES.includes(raw.theme as Theme)) {
@@ -119,6 +139,22 @@ function parseSettings(value: unknown): Settings {
   ) {
     throw new InvalidSnapshotError(
       "settings.exampleSelectionMode is not a supported mode.",
+    );
+  }
+  if (
+    raw.translationEngine !== undefined &&
+    !isTranslationEngine(raw.translationEngine)
+  ) {
+    throw new InvalidSnapshotError(
+      "settings.translationEngine is not a supported engine.",
+    );
+  }
+  if (
+    raw.translationModelId !== undefined &&
+    (typeof raw.translationModelId !== "string" || !raw.translationModelId.trim())
+  ) {
+    throw new InvalidSnapshotError(
+      "settings.translationModelId must be a non-empty string.",
     );
   }
   if (
@@ -141,6 +177,14 @@ function parseSettings(value: unknown): Settings {
     )
       ? (raw.exampleSelectionMode as ExampleSelectionMode)
       : DEFAULT_SETTINGS.exampleSelectionMode,
+    translationEngine: isTranslationEngine(raw.translationEngine)
+      ? (raw.translationEngine as TranslationEngine)
+      : DEFAULT_SETTINGS.translationEngine,
+    translationModelId:
+      typeof raw.translationModelId === "string" && raw.translationModelId.trim()
+        ? raw.translationModelId.trim()
+        : DEFAULT_SETTINGS.translationModelId,
+    libreTranslateUrl: parseTranslationUrl(raw.libreTranslateUrl),
     onboardingCompleted:
       typeof raw.onboardingCompleted === "boolean"
         ? raw.onboardingCompleted
@@ -362,6 +406,9 @@ function sameSettings(a: Settings, b: Settings): boolean {
     a.freezeDays === b.freezeDays &&
     a.theme === b.theme &&
     a.exampleSelectionMode === b.exampleSelectionMode &&
+    a.translationEngine === b.translationEngine &&
+    a.translationModelId === b.translationModelId &&
+    a.libreTranslateUrl === b.libreTranslateUrl &&
     a.onboardingCompleted === b.onboardingCompleted
   );
 }

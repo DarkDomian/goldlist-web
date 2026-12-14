@@ -4,51 +4,77 @@ Post-MVP ideas captured during the MVP review. This is an inbox, not a specifica
 
 ## To implement
 
-### Work with card:
+### Translation model catalog and language coverage
 
-- [ ] `ux` Redesign card content around a fixed card height: show only what fits, fade the last visible line/example to hint that more content follows, while the card actually holds the full list. Apply the fade only when content overflows, keep all content available to screen readers, and prioritize user-added examples over Tatoeba examples.
+- [ ] `feature` Support different language pairs, excluding identity pairs such as English-to-English.
+  - **Notebook languages:** each notebook stores its native and target languages. Existing notebooks migrate to Russian/English, and new notebooks choose a supported pair.
+  - **Pair validation:** reject identity pairs such as `en→en` in normal translation mode, and either direction of a reversible pair can be selected without losing data.
+  - **Model and API filtering:** only show models and API contracts that declare support for the selected pair. Unsupported pairs explain why and offer a compatible alternative.
+  - **Whole flow:** onboarding, Add Card, Card detail, example language lookup, distillation prompts, answer normalization, export/import, and Settings use the notebook pair instead of hard-coded Russian/English.
+  - **Tests:** cover migration, pair validation, direction switching, model filtering, and a full Add Card → distill flow in a non-default pair.
 
-- [ ] `ux` Let the user pick examples from a examples candidate list (taken from Tatoeba) while creating new card. Make switcher in settings - get first n examples automaticly or choose by userself. Example hint about better choose your own then automated:  Fetching more candidates and letting the user choose gives better control than silently taking the first results; reducing the default count is the cheaper fallback. Apply the chosen examples consistently in Current Day, Distillation, and Card detail.
+- [ ] `feature` Add monolingual study pairs for meaning-based learning.
+  - **Study mode:** allow the same language on both sides (for example `en→en`) as an explicit definition/meaning mode, not as an ordinary translation pair.
+  - **Meaning instead of translation:** generate or accept a natural-language explanation, definition, or paraphrase in the target language, with examples, rather than a one-word translation.
+  - **Distillation:** the learner explains the meaning in their own words. Grading must evaluate semantic understanding rather than exact string equality, with a deterministic fallback when model-assisted grading is unavailable.
+  - **Card model:** define how definitions, accepted meanings, learner explanations, and grading feedback are stored and displayed without revealing the expected meaning before recall.
+  - **Scope:** this is a separate high-complexity change; keep it independent from ordinary language-pair support and budget explicit evaluation/quality work.
 
-- [ ] `feature` Let users add custom usage examples to a card. Support create/edit/delete with a `user` source alongside Tatoeba examples, and show them in Current Day, Distillation, and Card detail. It possible to do on choosing from suggested or in card details.
+### Translation model download resilience
 
-- [ ] `ux` Unify the LLM loading status display. Concurrent model load/download operations currently compete for the same progress UI, so the status jumps between requests. Replace per-request progress with one shared loading state for the whole model/download lifecycle: queued, downloading with aggregate progress, initializing, ready, error. Procentage shown above bar, not in summary of procces. Keep it consistent across Add Card and any future consumers, including the WebGPU-to-WASM fallback.
+- [ ] `feature` Remove app-imposed model preparation timeouts and make interrupted downloads resumable.
+  - **Long downloads:** if no provider-side limit exists, allow the model to download for as long as necessary, including 30 minutes or more on slow connections. The app must not abort a healthy download because of its own timeout.
+  - **Provider interruption:** distinguish local cancellation, provider/network interruption, and actual failure. Report "connection interrupted" only when the provider or network ends the transfer, and keep the current engine usable.
+  - **Resume:** when the browser cache supports partial files, resume from the last completed file or byte after a retry, reload, or connection loss instead of starting the multi-gigabyte download again. Keep cancellation explicit and do not delete completed cache entries.
+  - **Progress and tests:** retain aggregate progress, elapsed time, and cancel controls; simulate slow transfers and mid-download disconnects in tests.
 
-### Archive looks and card features
+- [ ] `tech` Complete and record a real-device smoke test for local model download, inference, WebGPU-to-WASM fallback, and offline reuse.
 
-- [ ] `feature` Allow moving any known card (`learned` or `unlearned`) from Archive back to Today to restart the repetition cycle. New button in card ditails stored in archive for that (button exist only for card whose status is learned / unlearned). Define how the cycle resets `status`, `scheduledFor`, and `statusChangedAt` while preserving the card, examples, and attempt history.
+### Custom translation API
 
-- [ ] `ux` Make Archive cards compact: render them as bordered word chips, multiple per row, instead of full-width cards. Apply the same compact treatment to hidden/unlearned cards. Keep the learned/unlearned/waiting block order, readable labels, and adequate tap targets. Hidden cards on froze looks like metal gradient with status (cooper, silver, gold) not blured.
+- [ ] `feature` Generalize LibreTranslate into a configurable translation API provider.
+  - **Naming:** replace provider-specific UI wording with "Translation API" or "Remote API" while keeping editable endpoint and optional key fields. Local translation remains the default.
+  - **Manual setup:** allow the user to set the endpoint, key, request timeout, headers, and privacy/rate-limit notes manually; the key remains session-only unless the user explicitly chooses otherwise.
+  - **Custom contract:** support the built-in LibreTranslate request/response shape and a user-defined contract for method, body/query fields, headers, and response field mapping, so another JSON API can be used without code changes.
+  - **Safety:** validate the contract before saving or testing, redact secrets in diagnostics and exports, and never silently switch to another provider when the configured API fails.
 
+### Interactive onboarding tour
 
-### Other
+- [ ] `feature` Replace passive onboarding with an interactive guided tour using disposable sample data.
+  - **Guided actions:** highlight the real controls and ask the learner to click Add a word, type a sample word, wait for the translation, and save the card. Continue through a simulated distillation rather than only describing it.
+  - **Simulated time:** demonstrate the 14-day rest and distillation with a clearly marked demo timeline, without changing real notebook schedules or showing demo cards as genuine user data.
+  - **Demo data:** keep sample cards isolated during the tour. At the end, ask whether to keep them as example cards or delete them, and persist that choice.
+  - **Resilience:** provide skip/back controls and a path that still works when local preparation is unavailable, API mode is not configured, or the user chooses manual translation. Handle reduced motion, screen readers, keyboard navigation, and mobile layouts.
+  - **Tests:** cover every tour step, skip/resume, simulated time, keep/delete cleanup, no demo-data leakage into real exports, and manual/API/local paths.
 
-- [ ] `ui` Fix the plus sign on the Add a word card. It currently renders incorrectly because it is a styled `span`; replace it with an inline SVG icon, align it with the label, and keep an accessible text label.
+### Adding words from external sources
 
-- [ ] `ux` Remove the skip-link and implement normal scrolling between screens instead. Audit route scroll restoration and focus management so keyboard and screen-reader navigation still works without the skip-link.
-
-- [ ] `feature` Add a light/dark/system theme switch in Settings. Persist an explicit user choice, make `system` follow `prefers-color-scheme` changes at runtime, set `color-scheme`, and avoid a flash of the wrong theme on startup.
-
-- [ ] `feature` Add data import and export in Settings. Design a versioned JSON contract for settings, cards, examples, and attempts that avoids breaking changes: an envelope with `schemaVersion`, `exportedAt`, `appVersion`, and `payload`; additive fields only; unknown fields ignored on import; explicit migrations for older versions. Define validation, preview/dry-run, conflict handling (merge, skip, overwrite), ID preservation/remapping, and a backup before destructive imports. Cover round-trip and older-export compatibility in tests.
-
-## Waiting
-
-- [ ] `bug` Investigate why automatic translation does not work (the neural model does not respond). Check worker startup, model asset URL/CORS, device/dtype selection, WebGPU availability and WASM fallback, timeouts, and error propagation. Add enough diagnostics to distinguish download, initialization, inference, and timeout failures, and keep the manual-translation fallback usable. Add a repeatable manual smoke test for a real browser.
-
-- [ ] `feature` Add a translation-provider switch in Settings: local TranslateGemma (default and preferred because it works offline) versus open translation providers. Introduce a provider abstraction with a fallback chain, privacy notes, API-key/rate-limit handling where applicable, and clear offline/error states. Verify provider capabilities before implementation: Tatoeba is primarily a sentence corpus and may not offer translation, so an open translation engine such as LibreTranslate may be required instead.
-
-- [ ] `tech` Investigate whether the model is downloaded again on a new day or browser reload, and whether installing the app as a web app still re-downloads it. Check Cache Storage/IndexedDB persistence, HTTP cache headers, Transformers.js caching, service-worker runtime caching, storage eviction, and origin differences between dev, preview, and installed PWA. If the model cannot be cached reliably, reconsider its size/architecture. Add a visible cache/storage status and avoid re-downloading on every launch.
-
-- [ ] `bug` On narrow screens, switching between Settings and Today makes the menu jump. Check viewport height units (`100vh`/`dvh`), fixed/sticky positioning, scrollbar width, and page height changes; stabilize the layout across routes.
-
-- [ ] `ui` Reduce the excessive top spacing above the word on cards. There are no explicit margins causing it, so the issue is likely font metrics/line-height; normalize the typography and spacing tokens so the visual gap matches the intended layout.
-
-- [ ] `feature` Check whether a word already exists, but never block adding it: slang and rare words may be missing from dictionaries. Allow adding custom words with a custom translation and examples, mark them as user-provided, and keep the flow usable offline.
-
-- [ ] `feature` Investigate adding words through the mobile share sheet. If the Web Share Target API is viable, accept shared text/links from other apps and turn them into cards; measure whether the app can process a share without forcing the user to open it manually. Account for platform differences: Android Chrome has better support than iOS Safari, so provide a paste fallback. Define text/URL parsing, duplicate handling, offline behavior, and what happens when the app is closed. Decide how this interacts with manual example selection: defer example choice, pick random Tatoeba examples, or place shared words in a virtual "pending shares" queue with a button/badge. Add a Settings toggle for automatic processing versus queued/random processing.
-
-- [ ] `feature` Add clipboard autofill. Provide an explicit "Paste from clipboard" action in Add Card that reads text through `navigator.clipboard.readText()` on a user gesture only, never automatically on page load. Normalize the pasted text into a word or short phrase, and handle permission denial, insecure contexts, and Safari differences with a manual-paste fallback. Consider reusing the same parser as the mobile share flow.
+- [ ] `feature` Add one external-word intake flow for the share sheet, clipboard, and duplicate merges.
+  - **Share target:** register Web Share Target for `text/plain`. Shared text is trimmed and whitespace-collapsed; the first line becomes the word or phrase. For a shared URL, use the shared title when present; otherwise use the last non-empty path segment with `-` and `_` converted to spaces. An empty result opens Add Card with an empty input and an explanatory message.
+  - **Queue:** every share is written to a pending queue in IndexedDB. If the app is active and "Open Add Card after share" is enabled, open Add Card prefilled and mark the queued item as in progress. On a cold start, open Today with a pending badge; tapping the badge or a pending item opens Add Card. Items survive reload and offline use until added or dismissed.
+  - **Clipboard:** Add Card has an explicit "Paste from clipboard" action that calls `navigator.clipboard.readText()` only on a user gesture. Success fills the input after normalization; permission denial or an insecure context shows manual paste instructions. The clipboard is never read on page load.
+  - **Examples:** shared and pasted words follow the Settings example mode. Automatic mode fetches up to three Tatoeba examples; manual mode shows the candidate list. Offline saves the card without examples.
+  - **Duplicates:** submitting an existing normalized word never creates a second card. Update the existing card with the submitted translation, merge new examples with case-insensitive deduplication, preserve attempt history, set status to `copper`, set `scheduledFor` to null, set `statusChangedAt` to now, move the card to Today, and open the existing card.
+  - **Settings:** "Open Add Card after share" is enabled by default; disabling it leaves shares in the pending queue. The pending badge clears when the queue is empty.
+  - **Platform fallback:** on iOS Safari, where Web Share Target is unavailable, Add Card exposes the same clipboard paste action and the install/help text explains the limitation.
 
 ## Resolved
 
+- [*] `feature` Expanded the local translation model catalog and showed each model's coverage and intended use: added the compact fixed-pair Opus-MT English → Russian model, explicit quality ranks that keep TranslateGemma as the automatic default, fixed-pair/multilingual/unknown coverage labels, per-model size/backend/summary/guidance in the shared onboarding and Settings list, pipeline-aware worker execution for text-generation and translation models, cache isolation per repository, and the jsep ONNX Runtime binary so 4-bit models load on the WASM execution provider. Archived as `expand-local-translation-models`.
+- [*] `feature` Per-card translation mode selection in Add Card for Local model, LibreTranslate, and Manual, seeded from Settings and scoped to one card. Mode changes preserve the word and examples, clear provider-generated translations while keeping typed text, disable during active work, route consent and recovery through the card mode without writing Settings, and keep the card usable manually when the remote endpoint is unusable. The default LibreTranslate endpoint now includes `/translate`, and legacy bare official URLs are normalized on read and import.
+- [*] `feature` One shared translation setup for onboarding and Settings, with local model, LibreTranslate, and persisted manual modes; shared consent, preparation, cancellation, retry, and recovery; and manual Add Card entry without a model or endpoint request.
+- [*] `feature` Translation-engine selection across onboarding and Settings: local model catalog, capability detection, consent/download/cancel/retry, WebGPU-to-WASM fallback, cache management, LibreTranslate endpoint/session key, manual recovery, documentation, and automated coverage.
+- [*] `feature` Installed-PWA updates: version metadata, launch/6-hour/online/manual checks, user-controlled prompt, interaction lock, safe activation, Settings status, and regression coverage.
+- [*] `ux` Fixed-height card previews with overflow fade, accessible content, and user examples before Tatoeba examples.
+- [*] `feature` Automatic or manual selection from Tatoeba example candidates, capped at three.
+- [*] `feature` Custom user examples with create, edit, and delete from Add Card and Card detail.
+- [*] `ux` One shared translation-model loading status with aggregate progress above the bar and WebGPU-to-WASM fallback.
+- [*] `feature` Re-learn learned/unlearned cards from Card detail while preserving examples and attempt history.
+- [*] `ux` Compact archive word chips and metallic waiting chips.
+- [*] `ui` Replaced the broken text plus with an accessible inline SVG icon.
+- [*] `ux` Replaced the skip-link with route scroll restoration and focus management.
+- [*] `feature` Light/dark/system theme switch with persistence and pre-paint theme resolution.
+- [*] `feature` Versioned JSON export and merge/replace import with preview counts and a backup before replacement.
+- [*] `bug` Stabilized the mobile shell so Settings/Today navigation no longer jumps.
+- [*] `ui` Normalized card word spacing and line-height.
 - [*] `ui` Set `align-items: center` on `.app-header` so header items align consistently across screens.

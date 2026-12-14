@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useSettings } from "@/app/SettingsContext";
+import { TranslationSetup } from "@/features/translation/TranslationSetup";
+import { useTranslationSetup } from "@/features/translation/useTranslationSetup";
 
 export default function OnboardingPage() {
   const { settings, updateSettings } = useSettings();
@@ -8,18 +10,47 @@ export default function OnboardingPage() {
   const [step, setStep] = useState(0);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const setup = useTranslationSetup({
+    variant: "onboarding",
+    persistence: { mode: "deferred" },
+  });
+
+  const goBack = () => {
+    if (setup.preparing) {
+      setup.cancelPreparation();
+    }
+    setup.clearError();
+    setup.clearNotice();
+    setError(null);
+    setStep((current) => Math.max(0, current - 1));
+  };
 
   const finish = async () => {
+    if (!setup.ready) {
+      setError("Finish preparing the translation setup before starting.");
+      return;
+    }
+
     setSaving(true);
     setError(null);
     try {
-      await updateSettings({ onboardingCompleted: true });
+      await updateSettings({
+        onboardingCompleted: true,
+        ...setup.commit(),
+      });
       navigate("/today", { replace: true });
     } catch {
       setError("Could not save your setup. Please try again.");
       setSaving(false);
     }
   };
+
+  const engineLabel =
+    setup.engine === "libre"
+      ? "LibreTranslate"
+      : setup.engine === "manual"
+        ? "Manual"
+        : "Local";
 
   return (
     <main className="onboarding">
@@ -55,9 +86,44 @@ export default function OnboardingPage() {
                 in the archive, out of rotation.
               </li>
             </ol>
-            <button type="button" className="button button--primary" onClick={() => setStep(1)}>
+            <button
+              type="button"
+              className="button button--primary"
+              onClick={() => setStep(1)}
+            >
               Continue
             </button>
+          </section>
+        ) : step === 1 ? (
+          <section aria-labelledby="onboarding-title">
+            <p className="eyebrow">Translation setup</p>
+            <h1 id="onboarding-title">Choose how GoldList translates.</h1>
+            <p className="lede">
+              Local translation downloads a model once and keeps every word on this device.
+              LibreTranslate sends each word to an online endpoint, and manual mode lets you
+              enter each translation yourself.
+            </p>
+
+            <TranslationSetup setup={setup} variant="onboarding" />
+
+            <div className="button-row">
+              <button
+                type="button"
+                className="button button--ghost"
+                onClick={goBack}
+                disabled={saving}
+              >
+                Back
+              </button>
+              <button
+                type="button"
+                className="button button--primary"
+                onClick={() => setStep(2)}
+                disabled={!setup.ready || setup.preparing}
+              >
+                Continue
+              </button>
+            </div>
           </section>
         ) : (
           <section aria-labelledby="onboarding-title">
@@ -65,7 +131,7 @@ export default function OnboardingPage() {
             <h1 id="onboarding-title">Everything is ready.</h1>
             <p className="lede">
               GoldList is set up for Russian speakers learning English. You can change the theme
-              later in Settings.
+              and translation engine later in Settings.
             </p>
             <dl className="setup-list">
               <div>
@@ -94,6 +160,10 @@ export default function OnboardingPage() {
                       : "Light"}
                 </dd>
               </div>
+              <div>
+                <dt>Translation</dt>
+                <dd>{engineLabel}</dd>
+              </div>
             </dl>
             {error ? (
               <p className="form-error" role="alert">
@@ -104,7 +174,7 @@ export default function OnboardingPage() {
               <button
                 type="button"
                 className="button button--ghost"
-                onClick={() => setStep(0)}
+                onClick={goBack}
                 disabled={saving}
               >
                 Back
@@ -113,7 +183,7 @@ export default function OnboardingPage() {
                 type="button"
                 className="button button--primary"
                 onClick={() => void finish()}
-                disabled={saving}
+                disabled={saving || !setup.ready}
               >
                 {saving ? "Saving…" : "Start learning"}
               </button>

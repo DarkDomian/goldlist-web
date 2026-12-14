@@ -11,13 +11,36 @@ async function mockExamples(page: Page) {
   );
 }
 
-async function onboard(page: Page) {
+async function onboard(
+  page: Page,
+  engine: "local" | "libre" | "manual" = "local",
+) {
   await mockExamples(page);
   await page.goto("/");
   await expect(
     page.getByRole("heading", { name: "A quieter way to grow your English." }),
   ).toBeVisible();
   await page.getByRole("button", { name: "Continue" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Choose how GoldList translates." }),
+  ).toBeVisible();
+
+  if (engine === "libre") {
+    await page.getByRole("button", { name: "LibreTranslate" }).click();
+  } else if (engine === "manual") {
+    await page.getByRole("button", { name: "Manual" }).click();
+    await expect(
+      page.getByText(/You enter each translation yourself/),
+    ).toBeVisible();
+  } else {
+    await page.getByRole("button", { name: "Download and prepare" }).click();
+    await expect(page.getByText(/is ready\. The first card/)).toBeVisible();
+  }
+
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Everything is ready." }),
+  ).toBeVisible();
   await page.getByRole("button", { name: "Start learning" }).click();
   await expect(page.getByRole("heading", { name: "Words from today" })).toBeVisible();
 }
@@ -25,7 +48,7 @@ async function onboard(page: Page) {
 async function addWord(page: Page, word: string) {
   await page.getByRole("button", { name: "Add a word" }).click();
   await page.getByLabel("English word or phrase").fill(word);
-  await page.getByRole("button", { name: "Translate" }).click();
+  await page.getByRole("button", { name: "Translate", exact: true }).click();
   await expect(page.getByLabel("Russian translation")).toHaveValue(`${word} (ru)`);
   await page.getByRole("button", { name: "Save card" }).click();
   await expect(page.getByRole("dialog")).not.toBeVisible();
@@ -88,7 +111,7 @@ test("onboarding, adding a word, duplicate blocking, and theme persistence", asy
 
   await page.getByRole("button", { name: "Add a word" }).click();
   await page.getByLabel("English word or phrase").fill("CURIOUS");
-  await page.getByRole("button", { name: "Translate" }).click();
+  await page.getByRole("button", { name: "Translate", exact: true }).click();
   await expect(page.getByRole("alert")).toHaveText("you already knew that");
   await page.getByRole("button", { name: "Cancel" }).click();
 
@@ -115,6 +138,222 @@ test("onboarding, adding a word, duplicate blocking, and theme persistence", asy
   expect(await page.evaluate(() => localStorage.getItem("goldlist-theme"))).toBe(
     "system",
   );
+});
+
+test("onboarding can choose LibreTranslate without a model download", async ({
+  page,
+}) => {
+  await onboard(page, "libre");
+  await page.getByRole("link", { name: "Settings" }).click();
+  await expect(
+    page.getByRole("button", { name: "LibreTranslate" }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByText(/Submitted words are sent to/)).toBeVisible();
+});
+
+test("onboarding can choose manual translation", async ({ page }) => {
+  await onboard(page, "manual");
+  await page.getByRole("link", { name: "Settings" }).click();
+  const translation = page.getByRole("group", { name: "Translation engine" });
+  await expect(
+    translation.getByRole("button", { name: "Manual" }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await expect(
+    page.getByText(/You enter each translation yourself/),
+  ).toBeVisible();
+});
+
+test("onboarding gates confirmation until the local model is prepared", async ({
+  page,
+}) => {
+  await mockExamples(page);
+  await page.addInitScript(() => {
+    window.__goldlistE2eUncached = true;
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Continue" }).click();
+
+  await expect(
+    page.getByRole("heading", { name: "Choose how GoldList translates." }),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Continue" })).toBeDisabled();
+  await page.getByRole("button", { name: "Download and prepare" }).click();
+  await expect(
+    page.getByRole("alertdialog", { name: "Download translation model?" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Download and use" }).click();
+  await expect(page.getByText(/is ready\. The first card/)).toBeVisible();
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Everything is ready." }),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Start learning" })).toBeEnabled();
+});
+
+test("Settings switches translation modes and configures an endpoint", async ({
+  page,
+}) => {
+  await onboard(page);
+  await page.getByRole("link", { name: "Settings" }).click();
+  const translation = page.getByRole("group", { name: "Translation engine" });
+
+  await translation.getByRole("button", { name: "Manual" }).click();
+  await expect(
+    page.getByText(/You enter each translation yourself/),
+  ).toBeVisible();
+  await expect(page.getByText("Active model")).not.toBeVisible();
+
+  await translation.getByRole("button", { name: "LibreTranslate" }).click();
+  await page.getByLabel("LibreTranslate endpoint").fill(
+    "https://translate.example",
+  );
+  await page.getByRole("button", { name: "Save endpoint" }).click();
+  await expect(page.getByText("LibreTranslate endpoint saved.")).toBeVisible();
+
+  await translation.getByRole("button", { name: "Local model" }).click();
+  await expect(page.getByText("Active model")).toBeVisible();
+});
+
+test("compact fixed-pair model is an explicit choice and keeps the default", async ({
+  page,
+  browser,
+}) => {
+  await onboard(page);
+  await page.getByRole("link", { name: "Settings" }).click();
+
+  await expect(page.getByText(/English → Russian only/)).toBeVisible();
+  await expect(
+    page.getByText(/Multilingual · tested English → Russian/).first(),
+  ).toBeVisible();
+  await expect(
+    page.getByText(/Compact fixed-pair translation model for English to Russian/),
+  ).toBeVisible();
+
+  const compact = page.getByRole("radio", {
+    name: /Opus-MT English → Russian/,
+  });
+  await expect(compact).toBeEnabled();
+  await compact.check();
+  await expect(page.getByText("Active model")).toBeVisible();
+  await expect(
+    page.locator("dl.settings-list").getByText(/Opus-MT English → Russian/),
+  ).toBeVisible();
+
+  await page.getByRole("button", { name: /Prepare again/ }).click();
+  await expect(page.getByText("The translation model is ready.")).toBeVisible();
+
+  const freshContext = await browser.newContext();
+  const freshPage = await freshContext.newPage();
+  await onboard(freshPage);
+  await freshPage.getByRole("link", { name: "Settings" }).click();
+  await expect(
+    freshPage.getByRole("radio", { name: /TranslateGemma 4B · WebGPU/ }),
+  ).toBeChecked();
+  await freshContext.close();
+});
+
+test("manual mode requires a typed translation before saving", async ({ page }) => {
+  await onboard(page, "manual");
+  await page.getByRole("button", { name: "Add a word" }).click();
+  await page.getByLabel("English word or phrase").fill("manual");
+  await page.getByRole("button", { name: "Translate", exact: true }).click();
+
+  const translation = page.getByLabel("Russian translation");
+  await expect(translation).toHaveValue("");
+  await page.getByRole("button", { name: "Save card" }).click();
+  await expect(
+    page.getByText("Enter the Russian translation before saving this card."),
+  ).toBeVisible();
+  await translation.fill("вручную");
+  await page.getByRole("button", { name: "Save card" }).click();
+  await expect(page.getByRole("heading", { name: "manual" })).toBeVisible();
+});
+
+test("per-card translation mode override keeps the Settings default", async ({
+  page,
+}) => {
+  await onboard(page);
+  await page.getByRole("button", { name: "Add a word" }).click();
+
+  const cardModes = page.getByRole("group", {
+    name: "Translation mode for this card",
+  });
+  await expect(
+    cardModes.getByRole("button", { name: "Local model" }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await cardModes.getByRole("button", { name: "Manual" }).click();
+  await expect(
+    cardModes.getByRole("button", { name: "Manual" }),
+  ).toHaveAttribute("aria-pressed", "true");
+
+  await page.getByLabel("English word or phrase").fill("override");
+  await page.getByRole("button", { name: "Translate", exact: true }).click();
+  const translation = page.getByLabel("Russian translation");
+  await expect(translation).toHaveValue("");
+  await translation.fill("переопределение");
+  await page.getByRole("button", { name: "Save card" }).click();
+  await expect(page.getByRole("heading", { name: "override" })).toBeVisible();
+
+  await page.getByRole("link", { name: "Settings" }).click();
+  const settingsModes = page.getByRole("group", { name: "Translation engine" });
+  await expect(
+    settingsModes.getByRole("button", { name: "Local model" }),
+  ).toHaveAttribute("aria-pressed", "true");
+
+  await page.getByRole("link", { name: "Today" }).click();
+  await page.getByRole("button", { name: "Add a word" }).click();
+  const nextCardModes = page.getByRole("group", {
+    name: "Translation mode for this card",
+  });
+  await expect(
+    nextCardModes.getByRole("button", { name: "Local model" }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await expect(
+    nextCardModes.getByRole("button", { name: "Manual" }),
+  ).toHaveAttribute("aria-pressed", "false");
+});
+
+test("per-card manual recovery from consent makes no endpoint request", async ({
+  page,
+}) => {
+  const translationRequests: string[] = [];
+  page.on("request", (request) => {
+    if (/libretranslate/i.test(request.url())) {
+      translationRequests.push(request.url());
+    }
+  });
+
+  await onboard(page);
+  await page.getByRole("link", { name: "Settings" }).click();
+  await page.evaluate(() => {
+    window.__goldlistE2eUncached = true;
+  });
+  await page.getByRole("button", { name: "Delete downloaded model" }).click();
+  await expect(
+    page.getByRole("button", { name: "Delete downloaded model" }),
+  ).toBeDisabled();
+
+  await page.getByRole("link", { name: "Today" }).click();
+  await page.getByRole("button", { name: "Add a word" }).click();
+  await page.getByLabel("English word or phrase").fill("recover");
+  await page.getByRole("button", { name: "Translate", exact: true }).click();
+  await expect(
+    page.getByRole("alertdialog", { name: "Download translation model?" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Enter manually" }).click();
+
+  const cardModes = page.getByRole("group", {
+    name: "Translation mode for this card",
+  });
+  await expect(
+    cardModes.getByRole("button", { name: "Manual" }),
+  ).toHaveAttribute("aria-pressed", "true");
+  const translation = page.getByLabel("Russian translation");
+  await expect(translation).toHaveValue("");
+  await translation.fill("восстановление");
+  await page.getByRole("button", { name: "Save card" }).click();
+  await expect(page.getByRole("heading", { name: "recover" })).toBeVisible();
+  expect(translationRequests).toEqual([]);
 });
 
 test("distillation pass and fail, archive, re-learn, and delete", async ({ page }) => {
@@ -171,6 +410,9 @@ test("midnight cutoff moves the Current Day into the archive", async ({ page }) 
   await mockExamples(page);
   await page.clock.install({ time: new Date("2026-03-07T23:59:00") });
   await page.goto("/");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: "Download and prepare" }).click();
+  await expect(page.getByText(/is ready\. The first card/)).toBeVisible();
   await page.getByRole("button", { name: "Continue" }).click();
   await page.getByRole("button", { name: "Start learning" }).click();
   await addWord(page, "midnight");

@@ -1,6 +1,7 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { getInteractionCount } from "@/app/interactionLock";
 import DistillationPage from "@/features/distillation/DistillationPage";
 import { createCard } from "@/data/cardRepository";
 import type { GoldlistDatabase } from "@/data/db";
@@ -115,6 +116,20 @@ describe("DistillationPage", () => {
   it("shows the empty state when nothing is due", async () => {
     renderDistillation();
     expect(await screen.findByText("Nothing due right now")).toBeInTheDocument();
+  });
+
+  it("holds the update interaction lock while an answer has text", async () => {
+    await seedDue("copper");
+    renderDistillation();
+    await screen.findByText("Recall the Russian");
+    expect(getInteractionCount()).toBe(0);
+
+    const input = screen.getByLabelText("Your Russian translation");
+    await userEvent.type(input, "любо");
+    await waitFor(() => expect(getInteractionCount()).toBe(1));
+
+    await userEvent.clear(input);
+    await waitFor(() => expect(getInteractionCount()).toBe(0));
   });
 
   it("keeps a card visible while an answer is empty", async () => {

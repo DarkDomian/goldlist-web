@@ -4,7 +4,7 @@ import { db } from "@/data/db";
 import type { ExampleDraft } from "@/domain/types";
 import { AsyncMutex } from "./scheduler";
 import { getExampleCandidates } from "./tatoeba";
-import { WorkerTranslationService } from "./translation/client";
+import { TranslationManager } from "./translation/manager";
 import { FakeTranslationService } from "./translation/fake";
 import type { TranslationService } from "./translation/types";
 
@@ -19,7 +19,7 @@ export function createDefaultServices(): AppServices {
   const translation =
     import.meta.env.VITE_E2E === "1"
       ? new FakeTranslationService()
-      : new WorkerTranslationService();
+      : new TranslationManager();
 
   return {
     database: db,
