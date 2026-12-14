@@ -562,6 +562,22 @@ describe("SettingsPage", () => {
     expect(screen.getAllByText(/WebGPU is not available/).length).toBeGreaterThan(0);
   });
 
+  it("shows coverage and summary for the active model", async () => {
+    renderSettings();
+    await screen.findByText("Make it comfortable");
+
+    await waitFor(() => expect(screen.getByText("Coverage")).toBeInTheDocument());
+    expect(screen.getByText("Summary")).toBeInTheDocument();
+    expect(
+      screen.getAllByText(/Multilingual · tested English → Russian/).length,
+    ).toBeGreaterThan(0);
+    expect(
+      screen.getAllByText(
+        /Large multilingual chat model with the highest translation quality/,
+      ).length,
+    ).toBeGreaterThan(0);
+  });
+
   it("deletes cached model files without touching notebook data", async () => {
     const { service, deleteModelCache } = settingsTranslation();
     await createCard(database, {

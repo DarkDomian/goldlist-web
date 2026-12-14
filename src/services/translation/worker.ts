@@ -1,4 +1,5 @@
 import { pipeline } from "@huggingface/transformers";
+import { configureOnnxRuntime } from "./onnxRuntime";
 import type {
   TranslationRequest,
   TranslationResponse,
@@ -8,6 +9,7 @@ import type { GeneratorLike } from "./workerCore";
 import {
   loadTranslationModel,
   translateWithGenerator,
+  translateWithTranslator,
   type RawTranslationProgress,
 } from "./workerCore";
 import type { TranslationLoadAttempt } from "./models";
@@ -16,6 +18,8 @@ type WorkerScope = {
   onmessage: ((event: MessageEvent<TranslationRequest>) => void) | null;
   postMessage: (message: TranslationResponse) => void;
 };
+
+configureOnnxRuntime();
 
 const scope = self as unknown as WorkerScope;
 let generatorPromise: Promise<{
@@ -56,7 +60,7 @@ async function getGenerator(
   const promise = loadTranslationModel({
     attempts,
     load: (attempt, onProgress) =>
-      pipeline("text-generation", attempt.modelId, {
+      pipeline(attempt.task, attempt.modelId, {
         device: attempt.backend,
         dtype: attempt.dtype,
         progress_callback: onProgress as (progress: RawTranslationProgress) => void,
@@ -107,7 +111,10 @@ scope.onmessage = async (event) => {
     }
 
     postStatus({ phase: "translating" });
-    const translation = await translateWithGenerator(loaded.generator, message.text);
+    const translation =
+      loaded.attempt.task === "translation"
+        ? await translateWithTranslator(loaded.generator, message.text)
+        : await translateWithGenerator(loaded.generator, message.text);
     post({ type: "result", id: message.id, translation });
   } catch (error) {
     post({

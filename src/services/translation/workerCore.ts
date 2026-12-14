@@ -144,7 +144,11 @@ export function extractTranslation(output: unknown): string {
     throw new Error("The translation model returned no output");
   }
 
-  let generated = first.generated_text;
+  let generated = first.translation_text;
+
+  if (typeof generated !== "string") {
+    generated = first.generated_text;
+  }
 
   if (Array.isArray(generated)) {
     const last = generated[generated.length - 1] as Record<string, unknown> | undefined;
@@ -184,5 +188,13 @@ export async function translateWithGenerator(
     return_full_text: false,
   });
 
+  return extractTranslation(output);
+}
+
+export async function translateWithTranslator(
+  translator: GeneratorLike,
+  text: string,
+): Promise<string> {
+  const output = await translator(text, { max_new_tokens: 64 });
   return extractTranslation(output);
 }

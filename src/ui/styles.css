@@ -1184,6 +1184,7 @@ a.card__body:hover .card__content--overflow::after {
   display: flex;
   align-items: flex-start;
   gap: 10px;
+  min-height: 44px;
   padding: 12px;
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
@@ -1217,6 +1218,19 @@ a.card__body:hover .card__content--overflow::after {
   margin-top: 3px;
   color: var(--muted);
   font-size: 0.82rem;
+}
+
+.model-option__summary,
+.model-option__guidance {
+  display: block;
+  margin-top: 4px;
+  color: var(--ink-soft);
+  font-size: 0.82rem;
+  line-height: 1.35;
+}
+
+.model-option__guidance {
+  color: var(--muted);
 }
 
 .libre-settings {

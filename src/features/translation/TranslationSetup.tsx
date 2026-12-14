@@ -1,4 +1,8 @@
-import { modelDownloadLabel } from "@/services/translation/models";
+import {
+  modelBackendLabel,
+  modelCoverageLabel,
+  modelDownloadLabel,
+} from "@/services/translation/models";
 import { TranslationStatusBar } from "@/ui/TranslationStatusBar";
 import type {
   TranslationSetupState,
@@ -105,6 +109,18 @@ export function TranslationSetup({
                   <dt>Active model</dt>
                   <dd>{activeModel?.label ?? "No compatible model"}</dd>
                 </div>
+                {activeModel ? (
+                  <>
+                    <div>
+                      <dt>Coverage</dt>
+                      <dd>{modelCoverageLabel(activeModel)}</dd>
+                    </div>
+                    <div>
+                      <dt>Summary</dt>
+                      <dd>{activeModel.summary}</dd>
+                    </div>
+                  </>
+                ) : null}
                 <div>
                   <dt>Backend</dt>
                   <dd>{activeModel ? backendLabel : "Unavailable"}</dd>
@@ -148,10 +164,18 @@ export function TranslationSetup({
                   <span>
                     <strong>{item.model.label}</strong>
                     <span className="model-option__meta">
+                      {modelCoverageLabel(item.model)} ·{" "}
+                      {modelBackendLabel(item.model)} ·{" "}
                       {modelDownloadLabel(item.model)}
                       {item.compatible
                         ? " · compatible"
                         : ` · ${item.reason ?? "not compatible"}`}
+                    </span>
+                    <span className="model-option__summary">
+                      {item.model.summary}
+                    </span>
+                    <span className="model-option__guidance">
+                      {item.model.guidance}
                     </span>
                   </span>
                 </label>

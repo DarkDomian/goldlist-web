@@ -167,7 +167,7 @@ function engineButton(name: string) {
 }
 
 async function waitForCatalog(latest: { current: TranslationSetupState | null }) {
-  await waitFor(() => expect(latest.current?.catalog).toHaveLength(2));
+  await waitFor(() => expect(latest.current?.catalog).toHaveLength(3));
 }
 
 describe("useTranslationSetup", () => {
@@ -250,6 +250,11 @@ describe("useTranslationSetup", () => {
       await screen.findByRole("radio", { name: /TranslateGemma 4B · WebGPU/ }),
     ).toBeDisabled();
     expect(screen.getAllByText(/WebGPU is not available/).length).toBeGreaterThan(0);
+    expect(
+      screen.getAllByText(
+        /Large multilingual chat model with the highest translation quality/,
+      ).length,
+    ).toBeGreaterThan(0);
     first.view.unmount();
 
     const failing = setupService();
@@ -261,6 +266,30 @@ describe("useTranslationSetup", () => {
       await screen.findByText("Could not inspect this device."),
     ).toBeInTheDocument();
     expect(second.latest.current?.ready).toBe(false);
+  });
+
+  it("shows coverage, size, backend, and guidance for every model", async () => {
+    const { latest } = renderSetup({ variant: "onboarding" });
+    await waitForCatalog(latest);
+
+    expect(screen.getByText(/English → Russian only/)).toBeInTheDocument();
+    expect(
+      screen.getAllByText(/Multilingual · tested English → Russian/),
+    ).toHaveLength(2);
+    expect(
+      screen.getByText(/Compact fixed-pair translation model for English to Russian/),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/120 MB/)).toBeInTheDocument();
+    expect(screen.getAllByText(/WebAssembly/).length).toBeGreaterThan(0);
+    expect(
+      screen.getByText(/small download and lower memory use/),
+    ).toBeInTheDocument();
+    expect(
+      screen.getAllByText(/larger footprint and slower translation/),
+    ).toHaveLength(1);
+    expect(
+      screen.getByText(/highest translation quality/),
+    ).toBeInTheDocument();
   });
 
   it("reports cache inspection failure without changing the selection", async () => {

@@ -6,13 +6,6 @@ Post-MVP ideas captured during the MVP review. This is an inbox, not a specifica
 
 ### Translation model catalog and language coverage
 
-- [ ] `feature` Expand the model catalog and show a short in-app summary of each model's language coverage and intended use.
-  - **Model summary:** show the supported source/target languages or pairs, approximate size, backend, compatibility, and a plain-language explanation. For example: "Helsinki-NLP EN–RU translates English to Russian and Russian to English only"; "Gemma is an open Google model that supports many languages and is a good fit for multilingual notebooks."
-  - **Choice guidance:** explain when to choose a fixed-pair, compact model versus a larger multilingual model, including quality, speed, memory, and download tradeoffs.
-  - **Catalog data:** model metadata must distinguish fixed pairs from multi-language coverage, and must not claim a language or direction that has not been tested.
-  - **Future notebooks:** the catalog structure supports selecting a model per notebook language pair rather than assuming English/Russian forever.
-  - **Tests:** cover multilingual models, fixed-pair models, unknown language metadata, and recommendation text on compatible and incompatible devices.
-
 - [ ] `feature` Support different language pairs, excluding identity pairs such as English-to-English.
   - **Notebook languages:** each notebook stores its native and target languages. Existing notebooks migrate to Russian/English, and new notebooks choose a supported pair.
   - **Pair validation:** reject identity pairs such as `en→en` in normal translation mode, and either direction of a reversible pair can be selected without losing data.
@@ -67,6 +60,7 @@ Post-MVP ideas captured during the MVP review. This is an inbox, not a specifica
 
 ## Resolved
 
+- [*] `feature` Expanded the local translation model catalog and showed each model's coverage and intended use: added the compact fixed-pair Opus-MT English → Russian model, explicit quality ranks that keep TranslateGemma as the automatic default, fixed-pair/multilingual/unknown coverage labels, per-model size/backend/summary/guidance in the shared onboarding and Settings list, pipeline-aware worker execution for text-generation and translation models, cache isolation per repository, and the jsep ONNX Runtime binary so 4-bit models load on the WASM execution provider. Archived as `expand-local-translation-models`.
 - [*] `feature` Per-card translation mode selection in Add Card for Local model, LibreTranslate, and Manual, seeded from Settings and scoped to one card. Mode changes preserve the word and examples, clear provider-generated translations while keeping typed text, disable during active work, route consent and recovery through the card mode without writing Settings, and keep the card usable manually when the remote endpoint is unusable. The default LibreTranslate endpoint now includes `/translate`, and legacy bare official URLs are normalized on read and import.
 - [*] `feature` One shared translation setup for onboarding and Settings, with local model, LibreTranslate, and persisted manual modes; shared consent, preparation, cancellation, retry, and recovery; and manual Add Card entry without a model or endpoint request.
 - [*] `feature` Translation-engine selection across onboarding and Settings: local model catalog, capability detection, consent/download/cancel/retry, WebGPU-to-WASM fallback, cache management, LibreTranslate endpoint/session key, manual recovery, documentation, and automated coverage.

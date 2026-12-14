@@ -10,7 +10,7 @@ Everything stays in the browser: no account and no application server.
 
 - English-language onboarding, Current Day, Distillation, Archive, Card detail, and Settings views.
 - Copper → silver → gold distillation stages with a 14-calendar-day freeze at local midnight.
-- Automatic English-to-Russian translation with a local TranslateGemma model (WebGPU/WASM), an optional LibreTranslate endpoint, or an explicit manual mode.
+- Automatic English-to-Russian translation with a local model — a compact fixed-pair Opus-MT option or the larger multilingual TranslateGemma (WebGPU/WASM) — an optional LibreTranslate endpoint, or an explicit manual mode.
 - Up to three Tatoeba example sentences per card, cached for offline use. Examples can be selected automatically or chosen manually from candidates.
 - Custom examples can be added, edited, and deleted while creating a card or from card detail.
 - Fixed-height card previews fade only when content overflows; card detail keeps the full content.
@@ -38,7 +38,7 @@ npm run dev
 
 Open the URL printed by Vite. Onboarding and Settings share one translation setup. Choose
 local translation, LibreTranslate, or manual before the first card. Local translation
-downloads the selected TranslateGemma model once and later reuses the browser cache;
+downloads the selected local model once and later reuses the browser cache;
 manual mode loads no model and sends no translation request. Use Settings → Theme to choose
 Light, Dark, or System; System follows your device preference and updates when it changes.
 Settings → Example selection switches between automatic and manual Tatoeba choices.
@@ -117,11 +117,24 @@ prompt, or save is active.
   and links to Settings → Translation instead of sending a request; the card stays usable
   in manual mode.
 
-Local translation uses
-[`onnx-community/translategemma-text-4b-it-ONNX`](https://huggingface.co/onnx-community/translategemma-text-4b-it-ONNX)
-through `@huggingface/transformers`. The catalog has a WebGPU `q4f16` variant and a
-WebAssembly `q4` variant; the app selects the best compatible model for the device. The
-WebGPU model attempts WebGPU first and falls back to WASM in the same status display.
+Local translation runs through `@huggingface/transformers` with a catalog limited to the
+app's fixed English → Russian pair:
+
+- [`onnx-community/translategemma-text-4b-it-ONNX`](https://huggingface.co/onnx-community/translategemma-text-4b-it-ONNX)
+  is a large multilingual chat model with a WebGPU `q4f16` variant and a WebAssembly `q4`
+  variant. It has the highest quality rank and remains the automatic default on compatible
+  devices. The WebGPU model attempts WebGPU first and falls back to WASM in the same status
+  display.
+- [`Xenova/opus-mt-en-ru`](https://huggingface.co/Xenova/opus-mt-en-ru) is a compact
+  fixed-pair Marian model with ONNX `q8` weights on WebAssembly, about 120 MB with a 2 GB
+  memory floor. It is an explicit choice for a smaller download and lower memory use;
+  automatic selection never switches to it, so existing users keep their default.
+
+The shared onboarding/Settings model list shows each entry's coverage, approximate size,
+backend, compatibility, short summary, and selection guidance. Coverage is labeled as
+fixed-pair English → Russian only, or multilingual with only the tested English → Russian
+pair named; the app does not claim untested language pairs. Incompatible entries stay
+visible with a reason and cannot be selected.
 
 - Onboarding prepares the local model before completion. Settings can prepare or delete it
   later. Do not start a download until the user has chosen the local option or confirmed
@@ -301,8 +314,9 @@ must not be used for a real deployment.
 
 - The UI is English-only.
 - The language pair is fixed to Russian native speakers learning English.
-- Automatic translation with local mode depends on a large model download and a capable
-  browser. Manual translation has no download or device requirement.
+- Automatic translation with local mode depends on a model download and a capable
+  browser: about 120 MB for the compact fixed-pair model, or a few gigabytes for
+  TranslateGemma. Manual translation has no download or device requirement.
 - Tatoeba examples depend on a third-party API; offline cards may have no examples.
 - There is no account sync or server backup; snapshots are manual JSON files.
 - The GoldList method is a practical heuristic, not a clinically proven protocol.

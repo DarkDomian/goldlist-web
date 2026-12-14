@@ -69,6 +69,14 @@ export default defineConfig({
   resolve: {
     alias: {
       "@": fileURLToPath(new URL("./src", import.meta.url)),
+      // Transformers.js imports `onnxruntime-web/webgpu`, whose JS ships the
+      // asyncify WASM binary. That binary is missing the CPU kernel for
+      // com.microsoft.GatherBlockQuantized, so 4-bit models (model_q4) fail on
+      // the WASM execution provider with:
+      //   Could not find an implementation for GatherBlockQuantized(1)
+      // The `all` bundle uses the jsep binary, which contains both the WebGPU
+      // and CPU kernels. See https://github.com/microsoft/onnxruntime/issues/33961
+      "onnxruntime-web/webgpu": "onnxruntime-web/all",
     },
   },
   build: {

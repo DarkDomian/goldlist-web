@@ -85,6 +85,54 @@ describe("translation capabilities", () => {
     );
     expect(selection.model).toBeNull();
     expect(selection.fallbackReason).toContain("No local translation model");
-    expect(TRANSLATION_MODELS).toHaveLength(2);
+    expect(TRANSLATION_MODELS).toHaveLength(3);
+  });
+
+  it("offers the compact model on a WASM device without changing the default", () => {
+    const wasmDevice = capabilities({ webgpu: false, shaderF16: false });
+    const evaluated = evaluateTranslationModels(wasmDevice);
+    const opus = evaluated.find(
+      (item) => item.model.id === "opus-mt-en-ru-q8-wasm",
+    );
+
+    expect(opus?.compatible).toBe(true);
+    expect(opus?.reason).toBeUndefined();
+    expect(selectTranslationModel(wasmDevice).model?.id).toBe(
+      "translategemma-4b-q4-wasm",
+    );
+  });
+
+  it("keeps an explicitly saved compact model when it is compatible", () => {
+    const selection = selectTranslationModel(
+      capabilities({ webgpu: false, shaderF16: false }),
+      "opus-mt-en-ru-q8-wasm",
+    );
+
+    expect(selection.model?.id).toBe("opus-mt-en-ru-q8-wasm");
+    expect(selection.fallbackReason).toBeUndefined();
+  });
+
+  it("falls back from an incompatible compact model with a reason", () => {
+    const selection = selectTranslationModel(
+      capabilities({ wasm: false, wasmSimd: false }),
+      "opus-mt-en-ru-q8-wasm",
+    );
+
+    expect(selection.model?.id).toBe("translategemma-4b-q4f16-webgpu");
+    expect(selection.fallbackReason).toContain("WebAssembly");
+  });
+
+  it("enforces the compact model memory floor", () => {
+    const opus = evaluateTranslationModels(
+      capabilities({
+        webgpu: false,
+        shaderF16: false,
+        deviceMemoryGb: 1,
+      }),
+    ).find((item) => item.model.id === "opus-mt-en-ru-q8-wasm");
+
+    expect(opus?.compatible).toBe(false);
+    expect(opus?.reason).toContain("1 GB");
+    expect(opus?.reason).toContain("2 GB");
   });
 });

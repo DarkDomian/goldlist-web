@@ -6,6 +6,7 @@ import {
   fallbackPrompt,
   loadTranslationModel,
   translateWithGenerator,
+  translateWithTranslator,
   type GeneratorLike,
 } from "@/services/translation/workerCore";
 import type { TranslationLoadAttempt } from "@/services/translation/models";
@@ -42,9 +43,22 @@ describe("translation worker core", () => {
     ).toBe("любопытный");
   });
 
+  it("extracts translation-pipeline output", () => {
+    expect(extractTranslation([{ translation_text: " любопытный " }])).toBe(
+      "любопытный",
+    );
+  });
+
   it("throws on empty model output", () => {
     expect(() => extractTranslation([])).toThrow();
     expect(() => extractTranslation([{ generated_text: "   " }])).toThrow();
+    expect(() => extractTranslation([{ translation_text: "   " }])).toThrow();
+  });
+
+  it("rejects unexpected output for the translation pipeline", () => {
+    expect(() => extractTranslation([{ nonsense: "value" }])).toThrow(
+      "unexpected output",
+    );
   });
 
   it("uses the chat template and returns a translation", async () => {
@@ -66,6 +80,20 @@ describe("translation worker core", () => {
       "PROMPT",
       expect.objectContaining({ max_new_tokens: 64, return_full_text: false }),
     );
+  });
+
+  it("sends raw text to a translation-pipeline model", async () => {
+    const translator = vi.fn(async () => [{ translation_text: "любопытный" }]);
+
+    const result = await translateWithTranslator(
+      translator as unknown as GeneratorLike,
+      "curious",
+    );
+
+    expect(result).toBe("любопытный");
+    expect(translator).toHaveBeenCalledWith("curious", {
+      max_new_tokens: 64,
+    });
   });
 });
 
@@ -103,8 +131,18 @@ describe("loadTranslationModel", () => {
   it("falls back to WebAssembly and keeps aggregate progress monotonic", async () => {
     const statuses: TranslationStatus[] = [];
     const attempts = [
-      { modelId: "model", backend: "webgpu" as const, dtype: "q4f16" as const },
-      { modelId: "model", backend: "wasm" as const, dtype: "q4" as const },
+      {
+        modelId: "model",
+        backend: "webgpu" as const,
+        dtype: "q4f16" as const,
+        task: "text-generation" as const,
+      },
+      {
+        modelId: "model",
+        backend: "wasm" as const,
+        dtype: "q4" as const,
+        task: "text-generation" as const,
+      },
     ];
     const load = vi.fn(
       async (
@@ -157,8 +195,18 @@ describe("loadTranslationModel", () => {
   it("throws the last error when every load attempt fails", async () => {
     const statuses: TranslationStatus[] = [];
     const attempts = [
-      { modelId: "model", backend: "webgpu" as const, dtype: "q4f16" as const },
-      { modelId: "model", backend: "wasm" as const, dtype: "q4" as const },
+      {
+        modelId: "model",
+        backend: "webgpu" as const,
+        dtype: "q4f16" as const,
+        task: "text-generation" as const,
+      },
+      {
+        modelId: "model",
+        backend: "wasm" as const,
+        dtype: "q4" as const,
+        task: "text-generation" as const,
+      },
     ];
     const load = vi
       .fn()
@@ -185,7 +233,12 @@ describe("loadTranslationModel", () => {
     const statuses: TranslationStatus[] = [];
     const load = vi.fn(async () => "generator");
     const attempts = [
-      { modelId: "model", backend: "wasm" as const, dtype: "q4" as const },
+      {
+        modelId: "model",
+        backend: "wasm" as const,
+        dtype: "q4" as const,
+        task: "text-generation" as const,
+      },
     ];
 
     await expect(
@@ -232,6 +285,7 @@ describe("LocalTranslationService", () => {
       modelId: "model",
       backend: "wasm" as const,
       dtype: "q4" as const,
+      task: "text-generation" as const,
     };
     worker.onMessage = (message) => {
       if (message.type === "prepare") {
@@ -249,6 +303,34 @@ describe("LocalTranslationService", () => {
     });
     expect(service.getStatus().phase).toBe("ready");
     expect(service.getActiveAttempt()).toEqual(attempt);
+  });
+
+  it("sends the selected model's attempts with their pipeline task", async () => {
+    const worker = new FakeWorker();
+    const service = new LocalTranslationService(() => worker);
+    service.configure({
+      engine: "local",
+      modelId: "opus-mt-en-ru-q8-wasm",
+      libreUrl: "https://translate.example",
+    });
+
+    const promise = service.prepare();
+    const request = worker.sent[0] as Extract<
+      TranslationRequest,
+      { type: "prepare" }
+    >;
+
+    expect(request.attempts).toEqual([
+      {
+        modelId: "Xenova/opus-mt-en-ru",
+        backend: "wasm",
+        dtype: "q8",
+        task: "translation",
+      },
+    ]);
+
+    worker.emit({ type: "prepared", id: request.id, attempt: request.attempts[0]! });
+    await expect(promise).resolves.toBeUndefined();
   });
 
   it("cancels preparation, rejects the request, and terminates the worker", async () => {

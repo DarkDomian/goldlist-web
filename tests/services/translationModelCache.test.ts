@@ -6,7 +6,7 @@ import {
   formatBytes,
   getModelCacheStatus,
 } from "@/services/translation/modelCache";
-import { TRANSLATION_MODELS } from "@/services/translation/models";
+import { getTranslationModel, TRANSLATION_MODELS } from "@/services/translation/models";
 import { makeTestDatabase } from "../helpers";
 
 const model = TRANSLATION_MODELS[0]!;
@@ -113,6 +113,28 @@ describe("translation model cache", () => {
       unknown: true,
     });
     expect((await deleteModelCache(model, {})).deleted).toBe(false);
+  });
+
+  it("keeps catalog models isolated by repository", async () => {
+    const opus = getTranslationModel("opus-mt-en-ru-q8-wasm")!;
+    const fake = fakeCaches({
+      urls: [
+        "https://huggingface.co/onnx-community/translategemma-text-4b-it-ONNX/model.onnx",
+      ],
+    });
+
+    const status = await getModelCacheStatus(opus, { caches: fake.caches });
+    expect(status.cached).toBe(false);
+
+    fake.entries.push(
+      new Request("https://huggingface.co/Xenova/opus-mt-en-ru/onnx/decoder_model_merged.onnx"),
+    );
+    expect((await getModelCacheStatus(opus, { caches: fake.caches })).cached).toBe(
+      true,
+    );
+    expect((await getModelCacheStatus(model, { caches: fake.caches })).cached).toBe(
+      true,
+    );
   });
 
   it("never deletes notebook data", async () => {

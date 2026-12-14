@@ -57,6 +57,7 @@ function makeLocal() {
       modelId: "model",
       backend: "webgpu" as const,
       dtype: "q4f16" as const,
+      task: "text-generation" as const,
     })),
   };
   return local;

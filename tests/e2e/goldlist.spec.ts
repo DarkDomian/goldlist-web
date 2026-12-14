@@ -214,6 +214,44 @@ test("Settings switches translation modes and configures an endpoint", async ({
   await expect(page.getByText("Active model")).toBeVisible();
 });
 
+test("compact fixed-pair model is an explicit choice and keeps the default", async ({
+  page,
+  browser,
+}) => {
+  await onboard(page);
+  await page.getByRole("link", { name: "Settings" }).click();
+
+  await expect(page.getByText(/English → Russian only/)).toBeVisible();
+  await expect(
+    page.getByText(/Multilingual · tested English → Russian/).first(),
+  ).toBeVisible();
+  await expect(
+    page.getByText(/Compact fixed-pair translation model for English to Russian/),
+  ).toBeVisible();
+
+  const compact = page.getByRole("radio", {
+    name: /Opus-MT English → Russian/,
+  });
+  await expect(compact).toBeEnabled();
+  await compact.check();
+  await expect(page.getByText("Active model")).toBeVisible();
+  await expect(
+    page.locator("dl.settings-list").getByText(/Opus-MT English → Russian/),
+  ).toBeVisible();
+
+  await page.getByRole("button", { name: /Prepare again/ }).click();
+  await expect(page.getByText("The translation model is ready.")).toBeVisible();
+
+  const freshContext = await browser.newContext();
+  const freshPage = await freshContext.newPage();
+  await onboard(freshPage);
+  await freshPage.getByRole("link", { name: "Settings" }).click();
+  await expect(
+    freshPage.getByRole("radio", { name: /TranslateGemma 4B · WebGPU/ }),
+  ).toBeChecked();
+  await freshContext.close();
+});
+
 test("manual mode requires a typed translation before saving", async ({ page }) => {
   await onboard(page, "manual");
   await page.getByRole("button", { name: "Add a word" }).click();
